@@ -1,10 +1,3 @@
-const API = {
-  auth: "backend/api/auth.php",
-  bookings: "backend/api/bookings.php",
-  services: "backend/api/services.php",
-  users: "backend/api/users.php",
-};
-
 const STATUS_LABELS = {
   pending: "Në pritje",
   confirmed: "E konfirmuar",
@@ -14,32 +7,12 @@ const STATUS_LABELS = {
 };
 
 let currentUser;
-let csrfToken;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-async function request(url, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (options.method && options.method !== "GET") {
-    headers["Content-Type"] = "application/json";
-    headers["X-CSRF-Token"] = csrfToken;
-  }
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    ...options,
-    headers,
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    if (response.status === 401) window.location.replace("login.php");
-    throw new Error(result.error || "Kërkesa nuk u plotësua.");
-  }
-  return result;
 }
 
 function formatDate(value) {
@@ -171,7 +144,7 @@ function renderUsers(users) {
   const table = element("table", "data-table");
   const head = element("thead");
   const headerRow = element("tr");
-  for (const label of ["Klienti", "Emaili", "Telefoni", "Roli", "Vetura #", "Regjistruar", "Veprimi"]) {
+  for (const label of ["Përdoruesi", "Emaili", "Telefoni", "Roli", "Targa", "Vetura #", "Regjistruar", "Veprimi"]) {
     headerRow.append(element("th", "", label));
   }
   head.append(headerRow);
@@ -183,10 +156,22 @@ function renderUsers(users) {
       user.email,
       user.phone,
       user.role === "admin" ? "Administrator" : user.role === "mechanic" ? "Mekanik" : "Klient",
-      new Date(user.created_at).toLocaleDateString("sq-XK"),
     ]) {
       row.append(element("td", "", value));
     }
+    const plateCell = element("td");
+    if (user.role === "client") {
+      const plateInput = element("input");
+      plateInput.type = "text";
+      plateInput.maxLength = 30;
+      plateInput.value = user.vehicle_plate || "";
+      plateInput.dataset.userPlateId = user.id;
+      plateInput.setAttribute("aria-label", `Targa e veturës së ${user.name}`);
+      plateCell.append(plateInput);
+    } else {
+      plateCell.textContent = "—";
+    }
+    row.append(plateCell);
     const vehicleCell = element("td");
     const vehicleInput = element("input");
     vehicleInput.type = "number";
@@ -195,18 +180,30 @@ function renderUsers(users) {
     vehicleInput.dataset.userVehicleId = user.id;
     vehicleInput.setAttribute("aria-label", `ID e veturës së ${user.name}`);
     vehicleCell.append(vehicleInput);
-    row.insertBefore(vehicleCell, row.lastChild);
+    row.append(vehicleCell);
+    row.append(element("td", "", new Date(user.created_at).toLocaleDateString("sq-XK")));
     const action = element("td");
     if (Number(user.id) === Number(currentUser.id)) {
       action.textContent = "Llogaria jote";
     } else {
+      const controls = element("div", "user-actions");
       const role = element("select");
       role.dataset.userId = user.id;
       role.setAttribute("aria-label", `Roli i ${user.name}`);
       role.add(new Option("Klient", "client", false, user.role === "client"));
       role.add(new Option("Administrator", "admin", false, user.role === "admin"));
       role.add(new Option("Mekanik", "mechanic", false, user.role === "mechanic"));
-      action.append(role);
+      controls.append(role);
+      const activeButton = element(
+        "button",
+        "btn btn-outline btn-small",
+        Number(user.is_active) === 1 ? "Çaktivizo" : "Aktivizo"
+      );
+      activeButton.type = "button";
+      activeButton.dataset.userActiveId = user.id;
+      activeButton.dataset.active = Number(user.is_active) === 1 ? "false" : "true";
+      controls.append(activeButton);
+      action.append(controls);
     }
     row.append(action);
     body.append(row);
@@ -215,18 +212,30 @@ function renderUsers(users) {
   container.append(table);
 }
 
+async function reloadUsers() {
+  const { users } = await AutoProAPI.getUsers();
+  renderUsers(users);
+}
+
 function setMessage(node, text, state) {
   node.textContent = text;
   node.dataset.state = state;
 }
 
-async function initializeDashboard() {
-  const csrf = await fetch(`${API.auth}?action=csrf`, { credentials: "same-origin" });
-  const csrfData = await csrf.json();
-  if (!csrf.ok) throw new Error(csrfData.error || "Nuk u përgatit sesioni.");
-  csrfToken = csrfData.csrfToken;
+function showDashboardError(node, error) {
+  if (error instanceof AutoProApiError && error.status === 401) {
+    window.location.replace("login.php");
+    return;
+  }
+  setMessage(
+    node,
+    error instanceof Error ? error.message : "Kërkesa nuk u plotësua.",
+    "error"
+  );
+}
 
-  const { user } = await request(`${API.auth}?action=me`);
+async function initializeDashboard() {
+  const { user } = await AutoProAPI.getSession();
   if (!user) {
     window.location.replace("login.php");
     return;
@@ -248,17 +257,43 @@ async function initializeDashboard() {
   }
 
   const [bookingsResult, servicesResult] = await Promise.all([
-    request(API.bookings),
-    request(API.services),
+    AutoProAPI.getBookings(),
+    AutoProAPI.getServices(),
   ]);
   renderBookings(bookingsResult.bookings);
   renderServices(servicesResult.services);
 
   if (user.role === "admin") {
-    const usersResult = await request(API.users);
-    renderUsers(usersResult.users);
+    await reloadUsers();
   }
 }
+
+document.getElementById("create-user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("create-user-status");
+  const payload = Object.fromEntries(new FormData(form));
+  button.disabled = true;
+  setMessage(status, "Duke krijuar llogarinë...", "pending");
+  try {
+    await AutoProAPI.createUser(payload);
+    form.reset();
+    await reloadUsers();
+    setMessage(status, "Llogaria u krijua me sukses.", "success");
+  } catch (error) {
+    showDashboardError(status, error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("user-role").addEventListener("change", (event) => {
+  const plate = document.getElementById("user-plate");
+  const isClient = event.target.value === "client";
+  plate.disabled = !isClient;
+  if (!isClient) plate.value = "";
+});
 
 document.getElementById("dashboard-booking-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -270,10 +305,7 @@ document.getElementById("dashboard-booking-form").addEventListener("submit", asy
   try {
     const payload = Object.fromEntries(new FormData(form));
     payload.service_id = Number(payload.service_id);
-    const result = await request(API.bookings, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    const result = await AutoProAPI.createBooking(payload);
 
     let emailSent = false;
     if (window.emailjs) {
@@ -307,10 +339,10 @@ document.getElementById("dashboard-booking-form").addEventListener("submit", asy
         : `${result.message} Njoftimi me email nuk u dërgua; kërkesa është ruajtur në llogari.`,
       emailSent ? "success" : "pending"
     );
-    const [bookingsResult] = await Promise.all([request(API.bookings)]);
+    const bookingsResult = await AutoProAPI.getBookings();
     renderBookings(bookingsResult.bookings);
   } catch (error) {
-    setMessage(status, error.message, "error");
+    showDashboardError(status, error);
   } finally {
     button.disabled = false;
   }
@@ -323,19 +355,16 @@ document.getElementById("bookings-list").addEventListener("submit", async (event
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
-    await request(API.bookings, {
-      method: "PATCH",
-      body: JSON.stringify({
-        id: Number(form.dataset.bookingId),
-        status: form.elements.status.value,
-        admin_note: form.elements.admin_note.value.trim(),
-      }),
+    await AutoProAPI.updateBooking({
+      id: Number(form.dataset.bookingId),
+      status: form.elements.status.value,
+      admin_note: form.elements.admin_note.value.trim(),
     });
-    const { bookings } = await request(API.bookings);
+    const { bookings } = await AutoProAPI.getBookings();
     renderBookings(bookings);
     setMessage(document.getElementById("dashboard-status"), "Rezervimi u përditësua.", "success");
   } catch (error) {
-    setMessage(document.getElementById("dashboard-status"), error.message, "error");
+    showDashboardError(document.getElementById("dashboard-status"), error);
     button.disabled = false;
   }
 });
@@ -346,16 +375,13 @@ document.getElementById("service-form").addEventListener("submit", async (event)
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
-    await request(API.services, {
-      method: "POST",
-      body: JSON.stringify(Object.fromEntries(new FormData(form))),
-    });
+    await AutoProAPI.createService(Object.fromEntries(new FormData(form)));
     form.reset();
-    const { services } = await request(API.services);
+    const { services } = await AutoProAPI.getServices();
     renderServices(services);
     setMessage(document.getElementById("dashboard-status"), "Shërbimi u shtua.", "success");
   } catch (error) {
-    setMessage(document.getElementById("dashboard-status"), error.message, "error");
+    showDashboardError(document.getElementById("dashboard-status"), error);
   } finally {
     button.disabled = false;
   }
@@ -366,37 +392,34 @@ document.getElementById("services-list").addEventListener("click", async (event)
   if (!button) return;
   button.disabled = true;
   try {
-    await request(API.services, {
-      method: "PATCH",
-      body: JSON.stringify({
-        id: Number(button.dataset.serviceId),
-        active: button.dataset.active === "true",
-      }),
-    });
-    const { services } = await request(API.services);
+    await AutoProAPI.setServiceActive(
+      Number(button.dataset.serviceId),
+      button.dataset.active === "true"
+    );
+    const { services } = await AutoProAPI.getServices();
     renderServices(services);
   } catch (error) {
-    setMessage(document.getElementById("dashboard-status"), error.message, "error");
+    showDashboardError(document.getElementById("dashboard-status"), error);
     button.disabled = false;
   }
 });
 
 document.getElementById("clients-list").addEventListener("change", async (event) => {
-  if (event.target.matches("input[data-user-vehicle-id]")) {
+  if (event.target.matches("input[data-user-vehicle-id], input[data-user-plate-id]")) {
     const input = event.target;
     input.disabled = true;
     try {
-      await request(API.users, {
-        method: "PATCH",
-        body: JSON.stringify({
-          id: Number(input.dataset.userVehicleId),
-          vehicle_id: input.value === "" ? null : Number(input.value),
-        }),
-      });
-      const { users } = await request(API.users);
-      renderUsers(users);
+      const payload = { id: Number(input.dataset.userVehicleId || input.dataset.userPlateId) };
+      if (input.matches("[data-user-vehicle-id]")) {
+        payload.vehicle_id = input.value === "" ? null : Number(input.value);
+      } else {
+        payload.vehicle_plate = input.value.trim();
+      }
+      await AutoProAPI.updateUser(payload);
+      await reloadUsers();
+      setMessage(document.getElementById("dashboard-status"), "Të dhënat e përdoruesit u përditësuan.", "success");
     } catch (error) {
-      setMessage(document.getElementById("dashboard-status"), error.message, "error");
+      showDashboardError(document.getElementById("dashboard-status"), error);
       input.disabled = false;
     }
     return;
@@ -405,29 +428,45 @@ document.getElementById("clients-list").addEventListener("change", async (event)
   const select = event.target;
   select.disabled = true;
   try {
-    await request(API.users, {
-      method: "PATCH",
-      body: JSON.stringify({ id: Number(select.dataset.userId), role: select.value }),
-    });
-    const { users } = await request(API.users);
-    renderUsers(users);
+    await AutoProAPI.updateUser({ id: Number(select.dataset.userId), role: select.value });
+    await reloadUsers();
+    setMessage(document.getElementById("dashboard-status"), "Roli u përditësua.", "success");
   } catch (error) {
-    setMessage(document.getElementById("dashboard-status"), error.message, "error");
+    showDashboardError(document.getElementById("dashboard-status"), error);
     select.disabled = false;
   }
 });
 
-document.getElementById("logout-button").addEventListener("click", async (event) => {
-  event.currentTarget.disabled = true;
+document.getElementById("clients-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-user-active-id]");
+  if (!button) return;
+  button.disabled = true;
   try {
-    await request(`${API.auth}?action=logout`, {
-      method: "POST",
-      body: JSON.stringify({}),
+    await AutoProAPI.updateUser({
+      id: Number(button.dataset.userActiveId),
+      is_active: button.dataset.active === "true",
     });
+    await reloadUsers();
+    setMessage(
+      document.getElementById("dashboard-status"),
+      button.dataset.active === "true" ? "Llogaria u aktivizua." : "Llogaria u çaktivizua.",
+      "success"
+    );
+  } catch (error) {
+    showDashboardError(document.getElementById("dashboard-status"), error);
+    button.disabled = false;
+  }
+});
+
+document.getElementById("logout-button").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await AutoProAPI.logout();
     window.location.replace("login.php");
   } catch (error) {
-    setMessage(document.getElementById("dashboard-status"), error.message, "error");
-    event.currentTarget.disabled = false;
+    showDashboardError(document.getElementById("dashboard-status"), error);
+    button.disabled = false;
   }
 });
 
@@ -439,5 +478,5 @@ bookingDate.min = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
 
 initializeDashboard().catch((error) => {
   console.error("Could not load Auto Pro dashboard:", error);
-  setMessage(document.getElementById("dashboard-status"), error.message, "error");
+  showDashboardError(document.getElementById("dashboard-status"), error);
 });

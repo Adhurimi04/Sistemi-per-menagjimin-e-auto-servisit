@@ -1,15 +1,10 @@
 const accountForm = document.getElementById("account-form");
 const accountStatus = document.getElementById("account-status");
 
-async function getCsrfToken() {
-  const response = await fetch("backend/api/auth.php?action=csrf", {
-    credentials: "same-origin",
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    throw new Error(result.error || "Nuk u përgatit sesioni.");
-  }
-  return result.csrfToken;
+function getDestination(user) {
+  return user.role === "admin" || user.role === "mechanic"
+    ? "frontend/"
+    : "dashboard.php";
 }
 
 async function submitAccountForm(event) {
@@ -22,26 +17,23 @@ async function submitAccountForm(event) {
   accountStatus.dataset.state = "pending";
 
   try {
-    const csrfToken = await getCsrfToken();
-    const response = await fetch(
-      `backend/api/auth.php?action=${encodeURIComponent(accountForm.dataset.action)}`,
-      {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-        },
-        body: JSON.stringify(Object.fromEntries(new FormData(accountForm))),
+    const details = Object.fromEntries(new FormData(accountForm));
+    if (accountForm.dataset.action === "login") {
+      await AutoProAPI.login(details.email, details.password);
+      const { user } = await AutoProAPI.getSession();
+      if (!user) {
+        throw new Error("Hyrja u krye, por sesioni nuk u gjet. Provo përsëri.");
       }
-    );
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.error || "Kërkesa nuk u plotësua.");
+      window.location.assign(getDestination(user));
+    } else if (accountForm.dataset.action === "register") {
+      await AutoProAPI.register(details);
+      window.location.assign("dashboard.php");
+    } else {
+      throw new Error("Veprimi i formularit nuk njihet.");
     }
-    window.location.assign("dashboard.php");
   } catch (error) {
-    accountStatus.textContent = error.message;
+    accountStatus.textContent =
+      error instanceof Error ? error.message : "Kërkesa nuk u plotësua.";
     accountStatus.dataset.state = "error";
   } finally {
     button.disabled = false;
@@ -51,11 +43,10 @@ async function submitAccountForm(event) {
 
 accountForm.addEventListener("submit", submitAccountForm);
 
-fetch("backend/api/auth.php?action=me", { credentials: "same-origin" })
-  .then((response) => response.json())
+AutoProAPI.getSession()
   .then(({ user }) => {
     if (user) {
-      window.location.replace("dashboard.php");
+      window.location.replace(getDestination(user));
     }
   })
   .catch((error) => {

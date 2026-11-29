@@ -1,0 +1,123 @@
+const API_BASE = new URL("../../backend/api/", document.currentScript.src);
+let csrfTokenPromise = null;
+
+class AutoProApiError extends Error {
+  constructor(message, status, data = null) {
+    super(message);
+    this.name = "AutoProApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+async function request(endpoint, { method = "GET", body, cache = "no-store" } = {}) {
+  const requestMethod = method.toUpperCase();
+  const headers = { Accept: "application/json" };
+
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (requestMethod !== "GET") {
+    headers["X-CSRF-Token"] = await getCsrfToken();
+  }
+
+  const response = await fetch(new URL(endpoint, API_BASE), {
+    method: requestMethod,
+    credentials: "same-origin",
+    cache,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new AutoProApiError(
+      "Serveri ktheu një përgjigje që nuk është JSON e vlefshme.",
+      response.status
+    );
+  }
+
+  if (!response.ok || data?.success === false) {
+    throw new AutoProApiError(
+      data?.error || data?.message || `Gabim nga serveri (${response.status}).`,
+      response.status,
+      data
+    );
+  }
+
+  return data;
+}
+
+async function getCsrfToken() {
+  if (!csrfTokenPromise) {
+    csrfTokenPromise = request("auth.php?action=csrf");
+  }
+
+  try {
+    const result = await csrfTokenPromise;
+    if (typeof result.csrfToken !== "string" || result.csrfToken === "") {
+      throw new AutoProApiError("Serveri nuk ktheu token CSRF të vlefshëm.", 500, result);
+    }
+    return result.csrfToken;
+  } catch (error) {
+    csrfTokenPromise = null;
+    throw error;
+  }
+}
+
+function resetCsrfToken() {
+  csrfTokenPromise = null;
+}
+
+const AutoProAPI = Object.freeze({
+  getSession: () => request("auth.php?action=me"),
+  login: async (email, password) => {
+    const result = await request("auth.php?action=login", {
+      method: "POST",
+      body: { email, password },
+    });
+    resetCsrfToken();
+    return result;
+  },
+  register: async (details) => {
+    const result = await request("auth.php?action=register", {
+      method: "POST",
+      body: details,
+    });
+    resetCsrfToken();
+    return result;
+  },
+  logout: async () => {
+    const result = await request("auth.php?action=logout", {
+      method: "POST",
+      body: {},
+    });
+    resetCsrfToken();
+    return result;
+  },
+  getTasks: () => request("tasks.php"),
+  createTask: (task) => request("tasks.php", { method: "POST", body: task }),
+  updateTaskStatus: (id, status) =>
+    request("tasks.php", { method: "PUT", body: { id, status } }),
+  deleteTask: (id) => request("tasks.php", { method: "DELETE", body: { id } }),
+  getServices: () => request("services.php"),
+  createService: (service) =>
+    request("services.php", { method: "POST", body: service }),
+  setServiceActive: (id, active) =>
+    request("services.php", { method: "PATCH", body: { id, active } }),
+  getBookings: () => request("bookings.php"),
+  createBooking: (booking) =>
+    request("bookings.php", { method: "POST", body: booking }),
+  updateBooking: (booking) =>
+    request("bookings.php", { method: "PATCH", body: booking }),
+  deleteBooking: (id) =>
+    request("bookings.php", { method: "DELETE", body: { id } }),
+  getUsers: () => request("users.php"),
+  createUser: (user) => request("users.php", { method: "POST", body: user }),
+  updateUser: (user) => request("users.php", { method: "PATCH", body: user }),
+});
+
+window.AutoProAPI = AutoProAPI;
+window.AutoProApiError = AutoProApiError;

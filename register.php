@@ -40,6 +40,7 @@
       <p class="account-switch">Ke llogari? <a href="login.php">Kyçu këtu</a></p>
     </section>
   </main>
-  <script src="assets/account.js" defer></script>
+  <script src="frontend/js/api.js" defer></script>
+  <script src="assets/account.js?v=2" defer></script>
 </body>
 </html>

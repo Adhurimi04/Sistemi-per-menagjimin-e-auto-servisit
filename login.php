@@ -36,6 +36,7 @@
       <p class="account-switch">Nuk ke llogari? <a href="register.php">Regjistrohu këtu</a></p>
     </section>
   </main>
-  <script src="assets/account.js" defer></script>
+  <script src="frontend/js/api.js" defer></script>
+  <script src="assets/account.js?v=2" defer></script>
 </body>
 </html>

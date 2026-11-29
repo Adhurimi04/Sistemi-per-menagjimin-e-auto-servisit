@@ -74,13 +74,45 @@ if (empty($_SESSION['user_id'])) {
       <div class="panel-heading">
         <div><span class="eyebrow">REZERVIMET</span><h2 id="history-title">Historiku yt</h2></div>
       </div>
+      <a class="dashboard-task-link" href="frontend/#tasks">Shiko punët e servisit dhe faturat PDF ↗</a>
       <div id="bookings-list" class="bookings-list" aria-live="polite"></div>
     </section>
 
     <section class="dashboard-panel admin-only" id="clients-panel" hidden>
       <div class="panel-heading">
-        <div><span class="eyebrow">KLIENTËT</span><h2>Llogaritë e klientëve</h2></div>
+        <div><span class="eyebrow">PËRDORUESIT</span><h2>Stafi dhe klientët</h2></div>
       </div>
+      <form id="create-user-form" class="user-create-form">
+        <div class="form-group">
+          <label for="user-name">Emri dhe mbiemri</label>
+          <input id="user-name" name="name" type="text" minlength="2" maxlength="120" required>
+        </div>
+        <div class="form-group">
+          <label for="user-email">Emaili</label>
+          <input id="user-email" name="email" type="email" maxlength="190" required>
+        </div>
+        <div class="form-group">
+          <label for="user-phone">Telefoni</label>
+          <input id="user-phone" name="phone" type="tel" maxlength="40">
+        </div>
+        <div class="form-group">
+          <label for="user-password">Fjalëkalimi (minimumi 10 karaktere)</label>
+          <input id="user-password" name="password" type="password" minlength="10" maxlength="72" autocomplete="new-password" required>
+        </div>
+        <div class="form-group">
+          <label for="user-role">Roli</label>
+          <select id="user-role" name="role">
+            <option value="client">Klient</option>
+            <option value="mechanic">Mekanik</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="user-plate">Targa e veturës (për klient)</label>
+          <input id="user-plate" name="vehicle_plate" type="text" maxlength="30" placeholder="p.sh. 04-555-AB">
+        </div>
+        <button class="btn btn-primary" type="submit">Krijo llogarinë</button>
+      </form>
+      <p id="create-user-status" class="form-disclaimer" role="status" aria-live="polite"></p>
       <div class="table-wrap" id="clients-list"></div>
     </section>
 
@@ -98,6 +130,7 @@ if (empty($_SESSION['user_id'])) {
     <p id="dashboard-status" class="account-status" role="status" aria-live="polite"></p>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js" defer></script>
+  <script src="frontend/js/api.js" defer></script>
   <script src="assets/dashboard.js" defer></script>
 </body>
 </html>
