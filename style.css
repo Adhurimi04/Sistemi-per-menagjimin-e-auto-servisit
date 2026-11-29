@@ -1161,7 +1161,10 @@ img {
 
 .booking-auth-required[hidden],
 .booking-form[hidden],
-.admin-only[hidden] {
+.admin-only[hidden],
+#frontend-login-link[hidden],
+#frontend-register-link[hidden],
+#frontend-logout-link[hidden] {
   display: none !important;
 }
 
@@ -1402,6 +1405,18 @@ img {
   background: #0d1015;
 }
 
+.dashboard-task-link {
+  display: inline-block;
+  margin-bottom: 16px;
+  color: #ff9ba3;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dashboard-task-link:hover {
+  color: var(--white);
+}
+
 .panel-heading {
   display: flex;
   align-items: center;
@@ -1526,6 +1541,12 @@ img {
   resize: vertical;
 }
 
+.booking-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .btn-small {
   min-height: 38px;
   padding: 9px 13px;
@@ -1572,6 +1593,51 @@ img {
   background: #151920;
   color: var(--white);
   font-size: 10px;
+}
+
+.data-table input {
+  width: 110px;
+  padding: 7px 9px;
+  border: 1px solid #2a3039;
+  border-radius: 6px;
+  background: #151920;
+  color: var(--white);
+  font-size: 10px;
+}
+
+.user-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-create-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.user-create-form .form-group {
+  margin: 0;
+}
+
+.user-create-form input,
+.user-create-form select {
+  width: 100%;
+  margin-top: 7px;
+  padding: 12px 13px;
+  border: 1px solid #2a3039;
+  border-radius: 8px;
+  background: #151920;
+  color: var(--white);
+  font: inherit;
+}
+
+.user-create-form button {
+  min-height: 44px;
 }
 
 .service-form {
@@ -1634,6 +1700,14 @@ img {
   }
 
   .booking-admin-controls .btn {
+    width: 100%;
+  }
+
+  .booking-admin-actions {
+    flex-direction: column;
+  }
+
+  .booking-admin-actions > * {
     width: 100%;
   }
 }

@@ -16,14 +16,20 @@ try {
     $role = $user['role'];
     $method = $_SERVER['REQUEST_METHOD'];
 
-    $conn = new mysqli('localhost', 'root', '', 'autopro_db');
-    $conn->set_charset('utf8mb4');
+    $conn = app_tasks_database();
 
     $priceColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'price'");
     if ($priceColumn->num_rows === 0) {
         $conn->query(
             'ALTER TABLE service_tasks
              ADD COLUMN price DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER status'
+        );
+    }
+    $plateColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'vehicle_plate'");
+    if ($plateColumn->num_rows === 0) {
+        $conn->query(
+            'ALTER TABLE service_tasks
+             ADD COLUMN vehicle_plate VARCHAR(30) NULL AFTER vehicle_id'
         );
     }
 
@@ -56,22 +62,25 @@ try {
     }
 
     if ($method === 'GET') {
-        if ($role === 'client' && $user['vehicle_id'] === null) {
+        $vehiclePlate = trim((string) ($user['vehicle_plate'] ?? ''));
+        if ($role === 'client' && $user['vehicle_id'] === null && $vehiclePlate === '') {
             app_json_response(['success' => true, 'data' => [], 'catalog' => []]);
         }
 
         if ($role === 'client') {
             $statement = $conn->prepare(
-                'SELECT id, vehicle_id, assigned_to, title, status, price
-                 FROM service_tasks WHERE vehicle_id = ? ORDER BY created_at DESC'
+                'SELECT id, vehicle_id, vehicle_plate, assigned_to, title, status, price
+                 FROM service_tasks
+                 WHERE (vehicle_id = ? AND ? > 0) OR (vehicle_plate = ? AND ? <> \'\')
+                 ORDER BY created_at DESC'
             );
-            $vehicleId = (int) $user['vehicle_id'];
-            $statement->bind_param('i', $vehicleId);
+            $vehicleId = (int) ($user['vehicle_id'] ?? 0);
+            $statement->bind_param('iiss', $vehicleId, $vehicleId, $vehiclePlate, $vehiclePlate);
             $statement->execute();
             $result = $statement->get_result();
         } else {
             $result = $conn->query(
-                'SELECT id, vehicle_id, assigned_to, title, status, price
+                'SELECT id, vehicle_id, vehicle_plate, assigned_to, title, status, price
                  FROM service_tasks ORDER BY created_at DESC'
             );
         }
@@ -86,7 +95,11 @@ try {
         app_json_response(['success' => true, 'data' => $tasks, 'catalog' => $catalog]);
     }
 
-    if ($method === 'POST' || $method === 'PUT') {
+    if ($method === 'POST') {
+        if ($role !== 'admin') {
+            app_json_response(['success' => false, 'message' => 'Vetëm administratori mund të krijojë detyra.'], 403);
+        }
+    } elseif ($method === 'PUT') {
         if (!in_array($role, ['admin', 'mechanic'], true)) {
             app_json_response(['success' => false, 'message' => 'Nuk keni leje për këtë veprim.'], 403);
         }
@@ -109,10 +122,42 @@ try {
             app_json_response(['success' => false, 'message' => 'ID dhe statusi i vlefshëm janë të detyrueshme.'], 400);
         }
 
-        $update = $conn->prepare('UPDATE service_tasks SET status = ? WHERE id = ?');
-        $update->bind_param('si', $status, $id);
+        $currentStatus = null;
+        if ($role === 'mechanic') {
+            $current = $conn->prepare('SELECT status FROM service_tasks WHERE id = ?');
+            $current->bind_param('i', $id);
+            $current->execute();
+            $currentTask = $current->get_result()->fetch_assoc();
+            if (!$currentTask) {
+                app_json_response(['success' => false, 'message' => 'Detyra nuk u gjet.'], 404);
+            }
+            $currentStatus = $currentTask['status'];
+
+            $allowedTransitions = [
+                'TODO' => ['IN_PROGRESS', 'DONE'],
+                'IN_PROGRESS' => ['DONE'],
+            ];
+            if (!in_array($status, $allowedTransitions[$currentStatus] ?? [], true)) {
+                app_json_response([
+                    'success' => false,
+                    'message' => 'Mekaniku mund t’i kalojë detyrat vetëm nga pritja në proces/përfundim ose nga procesi në përfundim.',
+                ], 403);
+            }
+        }
+
+        $update = $role === 'mechanic'
+            ? $conn->prepare('UPDATE service_tasks SET status = ? WHERE id = ? AND status = ?')
+            : $conn->prepare('UPDATE service_tasks SET status = ? WHERE id = ?');
+        if ($role === 'mechanic') {
+            $update->bind_param('sis', $status, $id, $currentStatus);
+        } else {
+            $update->bind_param('si', $status, $id);
+        }
         $update->execute();
         if ($update->affected_rows === 0) {
+            if ($role === 'mechanic') {
+                app_json_response(['success' => false, 'message' => 'Statusi i detyrës ndryshoi. Rifresko listën dhe provo përsëri.'], 409);
+            }
             $check = $conn->prepare('SELECT id FROM service_tasks WHERE id = ?');
             $check->bind_param('i', $id);
             $check->execute();
@@ -139,21 +184,39 @@ try {
     }
 
     $title = trim((string) ($data['title'] ?? ''));
-    $vehicleId = filter_var($data['vehicle_id'] ?? null, FILTER_VALIDATE_INT);
+    $vehicleIdInput = $data['vehicle_id'] ?? null;
+    $vehicleId = $vehicleIdInput === null || $vehicleIdInput === '' || $vehicleIdInput === 0 || $vehicleIdInput === '0'
+        ? null
+        : filter_var($vehicleIdInput, FILTER_VALIDATE_INT);
     $assignedTo = isset($data['assigned_to'])
         ? filter_var($data['assigned_to'], FILTER_VALIDATE_INT)
         : null;
+    $vehiclePlateInput = $data['vehicle_plate'] ?? '';
+    if (!is_string($vehiclePlateInput)) {
+        app_json_response(['success' => false, 'message' => 'Targa nuk është e vlefshme.'], 400);
+    }
+    $vehiclePlate = strtoupper(trim($vehiclePlateInput));
     $status = (string) ($data['status'] ?? 'TODO');
     $price = $data['price'] ?? '0.00';
     if (is_float($price) || is_int($price)) {
         $price = number_format((float) $price, 2, '.', '');
     }
-    if ($title === '' || mb_strlen($title) > 255 || !$vehicleId || $vehicleId < 1) {
-        app_json_response(['success' => false, 'message' => 'Titulli dhe ID e vlefshme e veturës janë të detyrueshme.'], 400);
+    if ($title === '' || mb_strlen($title) > 255) {
+        app_json_response(['success' => false, 'message' => 'Titulli i detyrës është i detyrueshëm.'], 400);
     }
     if ($assignedTo !== null && (!$assignedTo || $assignedTo < 1)) {
         app_json_response(['success' => false, 'message' => 'ID e mekanikut nuk është e vlefshme.'], 400);
     }
+    if (strlen($vehiclePlate) > 30 || ($vehiclePlate !== '' && !preg_match('/\A[A-Z0-9 -]+\z/', $vehiclePlate))) {
+        app_json_response(['success' => false, 'message' => 'Targa nuk është e vlefshme.'], 400);
+    }
+    if ($vehicleId !== null && (!$vehicleId || $vehicleId < 1)) {
+        app_json_response(['success' => false, 'message' => 'ID e veturës nuk është e vlefshme.'], 400);
+    }
+    if ($vehicleId === null && $vehiclePlate === '') {
+        app_json_response(['success' => false, 'message' => 'Plotëso ID-në e veturës ose targën.'], 400);
+    }
+    $vehicleId = $vehicleId ?? 0;
     if (!in_array($status, ['TODO', 'IN_PROGRESS', 'DONE'], true)) {
         app_json_response(['success' => false, 'message' => 'Statusi nuk është i vlefshëm.'], 400);
     }
@@ -163,16 +226,16 @@ try {
 
     if ($assignedTo === null) {
         $insert = $conn->prepare(
-            'INSERT INTO service_tasks (vehicle_id, assigned_to, title, status, price)
-             VALUES (?, NULL, ?, ?, ?)'
+            'INSERT INTO service_tasks (vehicle_id, vehicle_plate, assigned_to, title, status, price)
+             VALUES (?, ?, NULL, ?, ?, ?)'
         );
-        $insert->bind_param('isss', $vehicleId, $title, $status, $price);
+        $insert->bind_param('issss', $vehicleId, $vehiclePlate, $title, $status, $price);
     } else {
         $insert = $conn->prepare(
-            'INSERT INTO service_tasks (vehicle_id, assigned_to, title, status, price)
-             VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO service_tasks (vehicle_id, vehicle_plate, assigned_to, title, status, price)
+             VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $insert->bind_param('iisss', $vehicleId, $assignedTo, $title, $status, $price);
+        $insert->bind_param('isisss', $vehicleId, $vehiclePlate, $assignedTo, $title, $status, $price);
     }
     $insert->execute();
     $newTaskId = $conn->insert_id;

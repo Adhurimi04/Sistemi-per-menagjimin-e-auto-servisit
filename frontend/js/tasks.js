@@ -18,8 +18,6 @@ const submitButton = bookingForm.querySelector('button[type="submit"]');
 const submitButtonText = submitButton.innerHTML;
 const bookingAuthRequired = document.getElementById("booking-auth-required");
 const serviceSelect = document.getElementById("service");
-const apiBase = "../backend/api/";
-let csrfToken;
 let currentUser;
 let serviceTasks = [];
 let serviceCatalog = [];
@@ -36,18 +34,35 @@ const taskStatusLabels = {
   DONE: "Përfunduar",
 };
 
+const bookingStatusLabels = {
+  pending: "Në pritje",
+  confirmed: "E konfirmuar",
+  in_progress: "Në proces",
+  completed: "Përfunduar",
+  cancelled: "Anuluar",
+};
+
+function allowedTaskStatuses(task) {
+  if (currentUser.role === "admin") {
+    return Object.keys(taskStatusLabels);
+  }
+  if (currentUser.role !== "mechanic") {
+    return [];
+  }
+  if (task.status === "TODO") {
+    return ["IN_PROGRESS", "DONE"];
+  }
+  return task.status === "IN_PROGRESS" ? ["DONE"] : [];
+}
+
 async function loadTasks({ quiet = false } = {}) {
   if (taskLoadInProgress) return;
   taskLoadInProgress = true;
   const taskList = document.getElementById("task-list");
 
   try {
-    const response = await fetch(`${apiBase}tasks.php`, {
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    const result = await response.json();
-    if (!response.ok || !result.success || !Array.isArray(result.data)) {
+    const result = await AutoProAPI.getTasks();
+    if (!result.success || !Array.isArray(result.data)) {
       throw new Error(result.message || result.error || "Lista e detyrave nuk u ngarkua.");
     }
 
@@ -108,15 +123,24 @@ function renderTasks() {
     title.textContent = `#${task.id} – ${task.title}`;
 
     const isKnownStatus = Object.hasOwn(taskStatusLabels, task.status);
-    const canUpdateStatus = currentUser.role === "admin" || currentUser.role === "mechanic";
+    const availableStatuses = allowedTaskStatuses(task);
+    const canUpdateStatus = availableStatuses.length > 0;
     const status = document.createElement(isKnownStatus && canUpdateStatus ? "select" : "span");
     status.className = `task-status task-status-${task.status}`;
     if (isKnownStatus && canUpdateStatus) {
       status.dataset.taskId = task.id;
       status.title = "Zgjedh statusin e detyrës";
       status.setAttribute("aria-label", `Ndrysho statusin: ${taskStatusLabels[task.status]}`);
-      for (const [value, label] of Object.entries(taskStatusLabels)) {
-        status.add(new Option(label, value, false, value === task.status));
+      const options = currentUser.role === "admin"
+        ? Object.entries(taskStatusLabels)
+        : [
+            [task.status, taskStatusLabels[task.status]],
+            ...availableStatuses.map((value) => [value, taskStatusLabels[value]]),
+          ];
+      for (const [value, label] of options) {
+        const option = new Option(label, value, false, value === task.status);
+        option.disabled = currentUser.role === "mechanic" && value === task.status;
+        status.add(option);
       }
     } else {
       status.textContent = taskStatusLabels[task.status] || task.status;
@@ -141,13 +165,12 @@ function renderTasks() {
 
     const actions = document.createElement("div");
     actions.className = "task-card-actions";
-    if (hasPrice) {
+    if (hasPrice && currentUser.role === "client" && task.status === "DONE") {
       const invoiceButton = document.createElement("button");
       invoiceButton.type = "button";
       invoiceButton.className = "task-invoice-button";
       invoiceButton.dataset.invoiceTaskId = task.id;
-      invoiceButton.textContent =
-        currentUser.role === "client" ? "Shkarko faturën PDF" : "Fatura PDF";
+      invoiceButton.textContent = "Shkarko faturën PDF";
       invoiceButton.setAttribute("aria-label", `Shkarko faturën PDF për detyrën #${task.id}`);
       actions.append(invoiceButton);
     }
@@ -178,7 +201,117 @@ function populateServicePresets() {
   servicePreset.replaceChildren(new Option("Shërbim me porosi", ""), ...options);
 }
 
+function renderAdminBookings(bookings) {
+  const list = document.getElementById("admin-bookings-list");
+  list.replaceChildren();
+  if (!bookings.length) {
+    list.append(
+      Object.assign(document.createElement("p"), {
+        className: "empty-state",
+        textContent: "Nuk ka rezervime për t'u menaxhuar.",
+      })
+    );
+    return;
+  }
+
+  for (const booking of bookings) {
+    const card = document.createElement("article");
+    card.className = "booking-card";
+    const heading = document.createElement("div");
+    heading.className = "booking-card-heading";
+    const details = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = booking.service_name;
+    const reference = document.createElement("span");
+    reference.className = "booking-reference";
+    reference.textContent = `Rezervimi #${booking.id}`;
+    details.append(title, reference);
+    const badge = document.createElement("span");
+    badge.className = `status-badge status-${booking.status}`;
+    badge.textContent = bookingStatusLabels[booking.status] || booking.status;
+    heading.append(details, badge);
+    card.append(heading);
+
+    for (const [label, value] of [
+      ["Klienti", booking.customer_name],
+      ["Emaili", booking.customer_email],
+      ["Telefoni", booking.customer_phone],
+      ["Data e preferuar", booking.booking_date],
+      ["Vetura", booking.vehicle],
+      ["Kërkesa", booking.message],
+    ]) {
+      const detail = document.createElement("p");
+      detail.className = "booking-detail";
+      const strong = document.createElement("strong");
+      strong.textContent = `${label}: `;
+      detail.append(strong, document.createTextNode(value || "—"));
+      card.append(detail);
+    }
+
+    const controls = document.createElement("form");
+    controls.className = "booking-admin-controls";
+    controls.dataset.bookingId = booking.id;
+    const statusLabel = document.createElement("label");
+    statusLabel.textContent = "Statusi";
+    const status = document.createElement("select");
+    status.name = "status";
+    for (const [value, label] of Object.entries(bookingStatusLabels)) {
+      status.add(new Option(label, value, false, booking.status === value));
+    }
+    statusLabel.append(status);
+
+    const noteLabel = document.createElement("label");
+    noteLabel.textContent = "Shënim për klientin";
+    const note = document.createElement("textarea");
+    note.name = "admin_note";
+    note.rows = 2;
+    note.maxLength = 3000;
+    note.value = booking.admin_note || "";
+    noteLabel.append(note);
+
+    const actions = document.createElement("div");
+    actions.className = "booking-admin-actions";
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "btn btn-primary";
+    save.textContent = "Ruaj statusin";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "task-delete-button";
+    remove.dataset.deleteBookingId = booking.id;
+    remove.textContent = "Fshi rezervimin";
+    actions.append(save, remove);
+    controls.append(statusLabel, noteLabel, actions);
+    card.append(controls);
+    list.append(card);
+  }
+}
+
+async function loadAdminBookings() {
+  const list = document.getElementById("admin-bookings-list");
+  try {
+    const result = await AutoProAPI.getBookings();
+    if (!Array.isArray(result.bookings)) {
+      throw new Error("Lista e rezervimeve nuk u ngarkua.");
+    }
+    renderAdminBookings(result.bookings);
+  } catch (error) {
+    console.error("Could not load admin bookings:", error);
+    list.replaceChildren(
+      Object.assign(document.createElement("p"), {
+        className: "empty-state",
+        textContent:
+          error instanceof Error ? error.message : "Rezervimet nuk u ngarkuan.",
+      })
+    );
+  }
+}
+
 function downloadInvoicePDF(task) {
+  if (currentUser.role !== "client" || task.status !== "DONE") {
+    throw new Error("Fatura bëhet e disponueshme për klientin pasi puna të përfundojë.");
+  }
+
   const JsPDF = window.jspdf && window.jspdf.jsPDF;
   if (!JsPDF) {
     throw new Error("Libraria e faturës PDF nuk u ngarkua. Kontrollo lidhjen me internetin.");
@@ -334,30 +467,42 @@ function showTaskLoginNotice() {
 
 async function initializeTasks() {
   try {
-    const [sessionResponse, csrfResponse] = await Promise.all([
-      fetch(`${apiBase}auth.php?action=me`, { credentials: "same-origin" }),
-      fetch(`${apiBase}auth.php?action=csrf`, { credentials: "same-origin" }),
-    ]);
-    const [sessionData, csrfData] = await Promise.all([
-      sessionResponse.json(),
-      csrfResponse.json(),
-    ]);
-    if (!sessionResponse.ok || !csrfResponse.ok) {
-      throw new Error(sessionData.error || csrfData.error || "Sesioni nuk u ngarkua.");
-    }
+    const sessionData = await AutoProAPI.getSession();
     currentUser = sessionData.user;
-    csrfToken = csrfData.csrfToken;
     if (!currentUser) {
       showTaskLoginNotice();
       return;
     }
-    if (currentUser.role === "admin" || currentUser.role === "mechanic") {
+    document.getElementById("frontend-login-link").hidden = true;
+    document.getElementById("frontend-register-link").hidden = true;
+    document.getElementById("frontend-logout-link").hidden = false;
+    document.getElementById("frontend-logout-button").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await AutoProAPI.logout();
+        window.location.assign("../login.php");
+      } catch (error) {
+        console.error("Could not log out:", error);
+        button.disabled = false;
+      }
+    });
+
+    if (currentUser.role === "admin") {
+      document.getElementById("frontend-admin-link").hidden = false;
+      document.getElementById("admin-bookings-panel").hidden = false;
       taskForm.hidden = false;
       if (currentUser.vehicle_id) {
         document.getElementById("task-vehicle-id").value = currentUser.vehicle_id;
       }
     }
+    if (currentUser.role === "mechanic" && currentUser.vehicle_id) {
+      document.getElementById("task-vehicle-id").value = currentUser.vehicle_id;
+    }
     await loadTasks();
+    if (currentUser.role === "admin") {
+      await loadAdminBookings();
+    }
     if (currentUser.role === "client") {
       document.getElementById("client-task-refresh-note").hidden = false;
       const refreshClientTasks = () => {
@@ -401,22 +546,14 @@ taskForm.addEventListener("submit", async (event) => {
   taskFormStatus.dataset.state = "pending";
   try {
     const assignedTo = String(formData.get("assigned_to")).trim();
-    const response = await fetch(`${apiBase}tasks.php`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-      },
-      body: JSON.stringify({
-        title: String(formData.get("title")).trim(),
-        vehicle_id: Number(formData.get("vehicle_id")),
-        assigned_to: assignedTo ? Number(assignedTo) : null,
-        price: String(formData.get("price")),
-      }),
+    const result = await AutoProAPI.createTask({
+      title: String(formData.get("title")).trim(),
+      vehicle_id: Number(formData.get("vehicle_id")),
+      vehicle_plate: String(formData.get("vehicle_plate") || "").trim(),
+      assigned_to: assignedTo ? Number(assignedTo) : null,
+      price: String(formData.get("price")),
     });
-    const result = await response.json();
-    if (!response.ok || !result.success) {
+    if (!result.success) {
       throw new Error(result.message || result.error || "Detyra nuk u ruajt.");
     }
     taskForm.reset();
@@ -462,17 +599,8 @@ document.getElementById("task-list").addEventListener("click", async (event) => 
     updateStatus.textContent = "Duke fshirë detyrën...";
     updateStatus.dataset.state = "pending";
     try {
-      const response = await fetch(`${apiBase}tasks.php`, {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-        },
-        body: JSON.stringify({ id }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success) {
+      const result = await AutoProAPI.deleteTask(id);
+      if (!result.success) {
         throw new Error(result.message || result.error || "Detyra nuk u fshi.");
       }
 
@@ -492,6 +620,57 @@ document.getElementById("task-list").addEventListener("click", async (event) => 
 
 });
 
+document.getElementById("admin-bookings-list").addEventListener("submit", async (event) => {
+  if (!event.target.matches(".booking-admin-controls")) return;
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("admin-bookings-status");
+  button.disabled = true;
+  status.textContent = "Duke ruajtur rezervimin...";
+  status.dataset.state = "pending";
+  try {
+    await AutoProAPI.updateBooking({
+      id: Number(form.dataset.bookingId),
+      status: form.elements.status.value,
+      admin_note: form.elements.admin_note.value.trim(),
+    });
+    status.textContent = "Rezervimi u përditësua.";
+    status.dataset.state = "success";
+    await loadAdminBookings();
+  } catch (error) {
+    console.error("Could not update booking:", error);
+    status.textContent =
+      error instanceof Error ? error.message : "Rezervimi nuk u përditësua.";
+    status.dataset.state = "error";
+    button.disabled = false;
+  }
+});
+
+document.getElementById("admin-bookings-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-delete-booking-id]");
+  if (!button) return;
+  const id = Number(button.dataset.deleteBookingId);
+  if (!window.confirm(`A dëshiron ta fshish rezervimin #${id}?`)) return;
+
+  const status = document.getElementById("admin-bookings-status");
+  button.disabled = true;
+  status.textContent = "Duke fshirë rezervimin...";
+  status.dataset.state = "pending";
+  try {
+    const result = await AutoProAPI.deleteBooking(id);
+    status.textContent = result.message || "Rezervimi u fshi.";
+    status.dataset.state = "success";
+    await loadAdminBookings();
+  } catch (error) {
+    console.error("Could not delete booking:", error);
+    status.textContent =
+      error instanceof Error ? error.message : "Rezervimi nuk u fshi.";
+    status.dataset.state = "error";
+    button.disabled = false;
+  }
+});
+
 document.getElementById("task-list").addEventListener("change", async (event) => {
   const select = event.target.closest("select[data-task-id]");
   if (!select) return;
@@ -506,20 +685,11 @@ document.getElementById("task-list").addEventListener("change", async (event) =>
   updateStatus.dataset.state = "pending";
 
   try {
-    const response = await fetch(`${apiBase}tasks.php`, {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-      },
-      body: JSON.stringify({
-        id: Number(select.dataset.taskId),
-        status: nextStatus,
-      }),
-    });
-    const result = await response.json();
-    if (!response.ok || !result.success) {
+    const result = await AutoProAPI.updateTaskStatus(
+      Number(select.dataset.taskId),
+      nextStatus
+    );
+    if (!result.success) {
       throw new Error(result.message || result.error || "Statusi nuk u përditësua.");
     }
 
@@ -538,26 +708,10 @@ document.getElementById("task-list").addEventListener("change", async (event) =>
 });
 
 async function initializeBookingForm() {
-  const [sessionResponse, servicesResponse, csrfResponse] = await Promise.all([
-    fetch(`${apiBase}auth.php?action=me`, { credentials: "same-origin" }),
-    fetch(`${apiBase}services.php`, { credentials: "same-origin" }),
-    fetch(`${apiBase}auth.php?action=csrf`, { credentials: "same-origin" }),
+  const [sessionData, servicesData] = await Promise.all([
+    AutoProAPI.getSession(),
+    AutoProAPI.getServices(),
   ]);
-  const [sessionData, servicesData, csrfData] = await Promise.all([
-    sessionResponse.json(),
-    servicesResponse.json(),
-    csrfResponse.json(),
-  ]);
-  if (!sessionResponse.ok || !servicesResponse.ok || !csrfResponse.ok) {
-    throw new Error(
-      sessionData.error ||
-        servicesData.error ||
-        csrfData.error ||
-        "Nuk u ngarkuan të dhënat e rezervimit."
-    );
-  }
-
-  csrfToken = csrfData.csrfToken;
   serviceSelect.replaceChildren(new Option("Zgjedh shërbimin", ""));
   for (const service of servicesData.services) {
     serviceSelect.add(new Option(service.name, service.id));
@@ -593,28 +747,12 @@ bookingForm.addEventListener("submit", async (event) => {
   formStatus.dataset.state = "pending";
 
   try {
-    const response = await fetch(`${apiBase}bookings.php`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-      },
-      body: JSON.stringify({
-        service_id: Number(formData.get("service")),
-        booking_date: formData.get("date"),
-        vehicle: String(formData.get("car")).trim(),
-        message: String(formData.get("message")).trim(),
-      }),
+    const result = await AutoProAPI.createBooking({
+      service_id: Number(formData.get("service")),
+      booking_date: formData.get("date"),
+      vehicle: String(formData.get("car")).trim(),
+      message: String(formData.get("message")).trim(),
     });
-    const result = await response.json();
-    if (!response.ok) {
-      if (response.status === 401) {
-        bookingAuthRequired.hidden = false;
-        bookingForm.hidden = true;
-      }
-      throw new Error(result.error || "Rezervimi nuk u ruajt.");
-    }
 
     let emailSent = false;
     if (window.emailjs) {
@@ -649,6 +787,10 @@ bookingForm.addEventListener("submit", async (event) => {
     document.getElementById("message").value = "";
     dateInput.min = localToday;
   } catch (error) {
+    if (error instanceof AutoProApiError && error.status === 401) {
+      bookingAuthRequired.hidden = false;
+      bookingForm.hidden = true;
+    }
     console.error("Booking submission failed:", error);
     formStatus.textContent =
       error instanceof Error ? error.message : "Rezervimi nuk u dërgua. Provo përsëri.";

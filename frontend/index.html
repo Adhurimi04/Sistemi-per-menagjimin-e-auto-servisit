@@ -37,8 +37,10 @@
         <li><a href="#tasks">Detyrat</a></li>
         <li><a href="#contact">Kontakti</a></li>
         <li><a href="#booking" class="nav-cta">Rezervo termin ↗</a></li>
-        <li><a href="../login.php">Kyçu</a></li>
-        <li><a href="../register.php">Regjistrohu</a></li>
+        <li id="frontend-login-link"><a href="../login.php">Kyçu</a></li>
+        <li id="frontend-register-link"><a href="../register.php">Regjistrohu</a></li>
+        <li id="frontend-admin-link" class="admin-only" hidden><a href="../dashboard.php">Paneli administrativ</a></li>
+        <li id="frontend-logout-link" hidden><button type="button" class="logout-button" id="frontend-logout-button">Dil nga llogaria</button></li>
       </ul>
     </nav>
   </header>
@@ -205,6 +207,17 @@
       </div>
     </section>
 
+    <!-- REZERVIMET E ADMINISTRATORIT -->
+    <section class="dashboard-panel admin-only" id="admin-bookings-panel" hidden>
+      <div class="panel-heading">
+        <div><span class="eyebrow">KËRKESAT E KLIENTËVE</span><h2>Menaxho rezervimet</h2></div>
+      </div>
+      <div id="admin-bookings-list" class="bookings-list" aria-live="polite">
+        <p class="empty-state">Duke ngarkuar rezervimet...</p>
+      </div>
+      <p id="admin-bookings-status" class="form-disclaimer" role="status" aria-live="polite"></p>
+    </section>
+
     <!-- DETYRAT E SERVISIT -->
     <section class="section tasks-section" id="tasks">
       <div class="container">
@@ -227,8 +240,12 @@
               <input id="task-title" name="title" type="text" maxlength="255" required>
             </div>
             <div class="form-group">
-              <label for="task-vehicle-id">ID e veturës</label>
-              <input id="task-vehicle-id" name="vehicle_id" type="number" min="1" step="1" required>
+              <label for="task-vehicle-id">ID e veturës (ose plotëso targën)</label>
+              <input id="task-vehicle-id" name="vehicle_id" type="number" min="1" step="1">
+            </div>
+            <div class="form-group">
+              <label for="task-vehicle-plate">Targa e veturës (opsionale)</label>
+              <input id="task-vehicle-plate" name="vehicle_plate" type="text" maxlength="30" placeholder="p.sh. 04-555-AB">
             </div>
             <div class="form-group">
               <label for="task-assigned-to">ID e mekanikut (opsionale)</label>
@@ -410,7 +427,8 @@
   </footer>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="js/api.js?v=2" defer></script>
+  <script src="js/tasks.js?v=2" defer></script>
 
 </body>
 </html>

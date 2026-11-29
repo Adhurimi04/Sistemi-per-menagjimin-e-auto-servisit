@@ -26,8 +26,26 @@ try {
         app_json_response(['bookings' => $bookings]);
     }
 
+    if ($method === 'DELETE') {
+        app_require_admin($user);
+    }
+
     app_require_csrf();
     $data = app_request_data();
+
+    if ($method === 'DELETE') {
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || $id < 1) {
+            app_json_response(['error' => 'ID e rezervimit nuk është e vlefshme.'], 422);
+        }
+
+        $statement = $db->prepare('DELETE FROM bookings WHERE id = ?');
+        $statement->execute([$id]);
+        if ($statement->rowCount() === 0) {
+            app_json_response(['error' => 'Rezervimi nuk u gjet.'], 404);
+        }
+        app_json_response(['message' => 'Rezervimi u fshi me sukses.']);
+    }
 
     if ($method === 'POST') {
         $serviceId = filter_var($data['service_id'] ?? null, FILTER_VALIDATE_INT);
