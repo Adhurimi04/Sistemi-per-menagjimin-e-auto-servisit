@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/config/db.php';
+
 function app_database(): PDO
 {
     static $connection = null;
@@ -8,15 +10,11 @@ function app_database(): PDO
         return $connection;
     }
 
-    $host = getenv('AUTO_PRO_DB_HOST') ?: '127.0.0.1';
-    $name = getenv('AUTO_PRO_DB_NAME') ?: 'auto pro';
-    $user = getenv('AUTO_PRO_DB_USER') ?: 'root';
-    $password = getenv('AUTO_PRO_DB_PASSWORD');
-    $password = $password === false ? '' : $password;
-
-    if (!preg_match('/\A[a-zA-Z0-9 _-]{1,64}\z/', $name)) {
-        throw new RuntimeException('AUTO_PRO_DB_NAME has an invalid database name.');
-    }
+    $config = app_database_config();
+    $host = $config['host'];
+    $name = $config['name'];
+    $user = $config['user'];
+    $password = $config['password'];
 
     $server = new PDO(
         "mysql:host={$host};charset=utf8mb4",
@@ -65,6 +63,20 @@ function app_ensure_schema(PDO $db): void
     $vehicleColumn = $db->query("SHOW COLUMNS FROM users LIKE 'vehicle_id'")->fetch();
     if (!$vehicleColumn) {
         $db->exec('ALTER TABLE users ADD COLUMN vehicle_id BIGINT UNSIGNED NULL AFTER role');
+    }
+
+    $plateColumn = $db->query("SHOW COLUMNS FROM users LIKE 'vehicle_plate'")->fetch();
+    if (!$plateColumn) {
+        $db->exec('ALTER TABLE users ADD COLUMN vehicle_plate VARCHAR(30) NULL AFTER vehicle_id');
+    }
+    $plateIndex = $db->query("SHOW INDEX FROM users WHERE Key_name = 'uq_users_vehicle_plate'")->fetch();
+    if (!$plateIndex) {
+        $db->exec('ALTER TABLE users ADD UNIQUE KEY uq_users_vehicle_plate (vehicle_plate)');
+    }
+
+    $activeColumn = $db->query("SHOW COLUMNS FROM users LIKE 'is_active'")->fetch();
+    if (!$activeColumn) {
+        $db->exec('ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER vehicle_plate');
     }
 
     $db->exec(
@@ -172,9 +184,16 @@ function app_current_user(PDO $db): ?array
         return null;
     }
 
-    $statement = $db->prepare('SELECT id, name, email, phone, role, vehicle_id, created_at FROM users WHERE id = ?');
+    $statement = $db->prepare(
+        'SELECT id, name, email, phone, role, vehicle_id, vehicle_plate, is_active, created_at
+         FROM users WHERE id = ?'
+    );
     $statement->execute([(int) $userId]);
     $user = $statement->fetch();
+    if ($user && (int) $user['is_active'] !== 1) {
+        unset($_SESSION['user_id']);
+        return null;
+    }
     return $user ?: null;
 }
 

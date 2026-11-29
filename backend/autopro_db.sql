@@ -33,9 +33,11 @@ DROP TABLE IF EXISTS `service_tasks`;
 CREATE TABLE `service_tasks` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `vehicle_id` int(11) NOT NULL,
+  `vehicle_plate` varchar(30) DEFAULT NULL,
   `assigned_to` int(11) DEFAULT NULL,
   `title` varchar(255) NOT NULL,
   `status` enum('TODO','IN_PROGRESS','DONE') DEFAULT 'TODO',
+  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -47,7 +49,7 @@ CREATE TABLE `service_tasks` (
 
 LOCK TABLES `service_tasks` WRITE;
 /*!40000 ALTER TABLE `service_tasks` DISABLE KEYS */;
-INSERT INTO `service_tasks` VALUES (1,101,3,'BMW 320d - Ndërrim frenash','TODO','2026-11-03 23:54:57'),(2,102,4,'Audi A4 - Diagnostikim OBD','IN_PROGRESS','2026-11-03 23:58:54'),(3,103,3,'VW Golf 7 - Ndërrim vaj dhe filtra','DONE','2026-11-04 00:02:19'),(4,104,4,'Mercedes C220 - Shërbim klimatizimi','TODO','2026-11-04 00:02:23'),(5,105,3,'Toyota Corolla - Kontroll pezullimi','IN_PROGRESS','2026-11-04 09:08:09'),(6,106,4,'Skoda Octavia - Kalibrim asistimi','DONE','2026-11-04 09:08:13'),(7,107,3,'Ford Focus - Kontroll i përgjithshëm','TODO','2026-11-04 10:14:26');
+INSERT INTO `service_tasks` (`id`, `vehicle_id`, `assigned_to`, `title`, `status`, `created_at`) VALUES (1,101,3,'BMW 320d - Ndërrim frenash','TODO','2026-11-03 23:54:57'),(2,102,4,'Audi A4 - Diagnostikim OBD','IN_PROGRESS','2026-11-03 23:58:54'),(3,103,3,'VW Golf 7 - Ndërrim vaj dhe filtra','DONE','2026-11-04 00:02:19'),(4,104,4,'Mercedes C220 - Shërbim klimatizimi','TODO','2026-11-04 00:02:23'),(5,105,3,'Toyota Corolla - Kontroll pezullimi','IN_PROGRESS','2026-11-04 09:08:09'),(6,106,4,'Skoda Octavia - Kalibrim asistimi','DONE','2026-11-04 09:08:13'),(7,107,3,'Ford Focus - Kontroll i përgjithshëm','TODO','2026-11-04 10:14:26');
 /*!40000 ALTER TABLE `service_tasks` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

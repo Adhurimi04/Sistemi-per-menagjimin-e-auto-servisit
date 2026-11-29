@@ -60,12 +60,15 @@ try {
     if ($action === 'login') {
         $email = strtolower(trim((string) ($data['email'] ?? '')));
         $password = (string) ($data['password'] ?? '');
-        $statement = $db->prepare('SELECT id, password_hash FROM users WHERE email = ?');
+        $statement = $db->prepare('SELECT id, password_hash, is_active FROM users WHERE email = ?');
         $statement->execute([$email]);
         $user = $statement->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
             app_json_response(['error' => 'Emaili ose fjalëkalimi nuk është i saktë.'], 401);
+        }
+        if ((int) $user['is_active'] !== 1) {
+            app_json_response(['error' => 'Kjo llogari është çaktivizuar nga administratori.'], 403);
         }
 
         session_regenerate_id(true);
