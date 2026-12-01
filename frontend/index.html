@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script defer src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 
 <body>
@@ -226,8 +226,21 @@
           <h2>Detyrat e <span>servisit.</span></h2>
           <p>Lista e detyrave të regjistruara në sistemin AUTO PRO.</p>
         </div>
+        <section class="service-pricing" aria-labelledby="service-pricing-title">
+          <div class="service-pricing-heading">
+            <div>
+              <span class="eyebrow">SHËRBIME TË ZAKONSHME</span>
+              <h3 id="service-pricing-title">Çmimore orientuese</h3>
+            </div>
+            <p>Çmimet janë në EUR dhe përfshijnë TVSH 18%. Çmimi final konfirmohet për punën e kryer.</p>
+          </div>
+          <div class="service-pricing-grid" id="service-pricing-list" aria-live="polite">
+            <p class="empty-state">Duke ngarkuar çmimoren...</p>
+          </div>
+        </section>
         <form class="task-form" id="task-form" hidden>
           <h3>Shto detyrë servisi</h3>
+          <input id="task-booking-id" name="booking_id" type="hidden">
           <div class="task-form-grid">
             <div class="form-group">
               <label for="service-preset">Shërbim standard (opsional)</label>
@@ -240,11 +253,21 @@
               <input id="task-title" name="title" type="text" maxlength="255" required>
             </div>
             <div class="form-group">
-              <label for="task-vehicle-id">ID e veturës (ose plotëso targën)</label>
+              <label for="task-customer-user-id">Llogaria e klientit (për faturë)</label>
+              <select id="task-customer-user-id" name="customer_user_id">
+                <option value="">Pa klient të lidhur</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="task-vehicle-id">ID e veturës (opsionale)</label>
               <input id="task-vehicle-id" name="vehicle_id" type="number" min="1" step="1">
             </div>
             <div class="form-group">
-              <label for="task-vehicle-plate">Targa e veturës (opsionale)</label>
+              <label for="task-vehicle-description">Vetura / modeli</label>
+              <input id="task-vehicle-description" name="vehicle_description" type="text" maxlength="160" placeholder="p.sh. Audi A7">
+            </div>
+            <div class="form-group">
+              <label for="task-vehicle-plate">Targa (opsionale)</label>
               <input id="task-vehicle-plate" name="vehicle_plate" type="text" maxlength="30" placeholder="p.sh. 04-555-AB">
             </div>
             <div class="form-group">
@@ -252,9 +275,14 @@
               <input id="task-assigned-to" name="assigned_to" type="number" min="1" step="1">
             </div>
             <div class="form-group">
-              <label for="task-price">Çmimi total (EUR, përfshirë TVSH 18%)</label>
-              <input id="task-price" name="price" type="number" min="0" max="99999999.99" step="0.01" placeholder="p.sh. 20.00" required>
+              <label for="task-price">Çmimi final (EUR, përfshirë TVSH 18%)</label>
+              <input id="task-price" name="price" type="number" min="0.01" max="99999999.99" step="0.01" placeholder="Zgjedh shërbimin ose vendos çmimin" required>
             </div>
+          </div>
+          <div class="task-price-breakdown" aria-live="polite">
+            <span>Vlera pa TVSH <strong id="task-price-net">—</strong></span>
+            <span>TVSH 18% <strong id="task-price-vat">—</strong></span>
+            <span class="task-price-total">Totali <strong id="task-price-total">—</strong></span>
           </div>
           <button class="btn btn-primary" type="submit">Ruaj detyrën</button>
           <p id="task-form-status" class="form-disclaimer" role="status" aria-live="polite"></p>
@@ -427,8 +455,8 @@
   </footer>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
-  <script src="js/api.js?v=2" defer></script>
-  <script src="js/tasks.js?v=2" defer></script>
+  <script src="js/api.js?v=5" defer></script>
+  <script src="js/tasks.js?v=5" defer></script>
 
 </body>
 </html>

@@ -21,6 +21,7 @@ const serviceSelect = document.getElementById("service");
 let currentUser;
 let serviceTasks = [];
 let serviceCatalog = [];
+let adminBookings = [];
 let taskListLoaded = false;
 let taskLoadInProgress = false;
 
@@ -70,6 +71,8 @@ async function loadTasks({ quiet = false } = {}) {
     serviceTasks = result.data;
     serviceCatalog = Array.isArray(result.catalog) ? result.catalog : [];
     populateServicePresets();
+    renderServicePricing();
+    updateTaskPriceBreakdown();
     if (!taskListLoaded || tasksChanged) {
       renderTasks();
       taskListLoaded = true;
@@ -149,8 +152,9 @@ function renderTasks() {
 
     const details = document.createElement("p");
     details.className = "booking-detail";
-    details.textContent =
-      `Vetura #${task.vehicle_id} · Mekaniku #${task.assigned_to || "Pa caktuar"}`;
+    const vehicle = task.vehicle_description
+      || (task.vehicle_plate ? `Targa ${task.vehicle_plate}` : Number(task.vehicle_id) > 0 ? `Vetura #${task.vehicle_id}` : "Vetura e klientit");
+    details.textContent = `${vehicle} · Mekaniku #${task.assigned_to || "Pa caktuar"}`;
 
     card.append(heading, details);
 
@@ -201,7 +205,62 @@ function populateServicePresets() {
   servicePreset.replaceChildren(new Option("Shërbim me porosi", ""), ...options);
 }
 
+function formatEuro(amount) {
+  return new Intl.NumberFormat("sq-XK", {
+    style: "currency",
+    currency: "EUR",
+  }).format(amount);
+}
+
+function renderServicePricing() {
+  const list = document.getElementById("service-pricing-list");
+  if (!serviceCatalog.length) {
+    list.replaceChildren(
+      Object.assign(document.createElement("p"), {
+        className: "empty-state",
+        textContent: "Çmimorja nuk është e disponueshme tani.",
+      })
+    );
+    return;
+  }
+
+  list.replaceChildren(...serviceCatalog.map((service) => {
+    const card = document.createElement("article");
+    card.className = "service-price-card";
+    const title = document.createElement("h4");
+    title.textContent = service.service_name;
+    const price = document.createElement("strong");
+    price.textContent = formatEuro(Number(service.default_price));
+    const note = document.createElement("span");
+    note.textContent = "TVSH 18% e përfshirë";
+    card.append(title, price, note);
+    return card;
+  }));
+}
+
+function updateTaskPriceBreakdown() {
+  const amount = Number(document.getElementById("task-price").value);
+  const values = {
+    net: document.getElementById("task-price-net"),
+    vat: document.getElementById("task-price-vat"),
+    total: document.getElementById("task-price-total"),
+  };
+  if (!Number.isFinite(amount) || amount <= 0) {
+    values.net.textContent = "—";
+    values.vat.textContent = "—";
+    values.total.textContent = "—";
+    return;
+  }
+
+  const net = Math.round((amount / 1.18) * 100) / 100;
+  const vat = Math.round((amount - net) * 100) / 100;
+  values.net.textContent = formatEuro(net);
+  values.vat.textContent = formatEuro(vat);
+  values.total.textContent = formatEuro(amount);
+}
+
 function renderAdminBookings(bookings) {
+  adminBookings = bookings;
   const list = document.getElementById("admin-bookings-list");
   list.replaceChildren();
   if (!bookings.length) {
@@ -283,6 +342,33 @@ function renderAdminBookings(bookings) {
     actions.append(save, remove);
     controls.append(statusLabel, noteLabel, actions);
     card.append(controls);
+
+    const linkedTask = serviceTasks.find(
+      (task) => Number(task.booking_id) === Number(booking.id)
+    );
+    if (linkedTask) {
+      const workOrder = document.createElement("a");
+      workOrder.className = "booking-work-order-link";
+      workOrder.href = "#tasks";
+      workOrder.textContent =
+        `Puna #${linkedTask.id}: ${taskStatusLabels[linkedTask.status] || linkedTask.status}`;
+      card.append(workOrder);
+    } else {
+      if (booking.status === "completed") {
+        const invoiceNote = document.createElement("p");
+        invoiceNote.className = "booking-invoice-note";
+        invoiceNote.textContent =
+          "Rezervimi është përfunduar; regjistro punën dhe çmimin që klienti të marrë faturën.";
+        card.append(invoiceNote);
+      }
+      const createTask = document.createElement("button");
+      createTask.type = "button";
+      createTask.className = "booking-create-task-button";
+      createTask.dataset.createTaskFromBooking = booking.id;
+      createTask.textContent =
+        booking.status === "completed" ? "Krijo punë të përfunduar dhe faturë" : "Regjistro punën e servisit";
+      card.append(createTask);
+    }
     list.append(card);
   }
 }
@@ -307,6 +393,30 @@ async function loadAdminBookings() {
   }
 }
 
+async function loadServicePricing() {
+  const result = await AutoProAPI.getServicePricing();
+  if (!Array.isArray(result.catalog)) {
+    throw new Error("Çmimorja nuk u ngarkua.");
+  }
+  serviceCatalog = result.catalog;
+  populateServicePresets();
+  renderServicePricing();
+  updateTaskPriceBreakdown();
+}
+
+async function loadCustomerOptions() {
+  const result = await AutoProAPI.getUsers();
+  if (!Array.isArray(result.users)) {
+    throw new Error("Lista e klientëve nuk u ngarkua.");
+  }
+  const customerSelect = document.getElementById("task-customer-user-id");
+  customerSelect.replaceChildren(new Option("Pa klient të lidhur", ""));
+  for (const customer of result.users) {
+    if (customer.role !== "client" || Number(customer.is_active) !== 1) continue;
+    customerSelect.add(new Option(`${customer.name} · ${customer.email}`, customer.id));
+  }
+}
+
 function downloadInvoicePDF(task) {
   if (currentUser.role !== "client" || task.status !== "DONE") {
     throw new Error("Fatura bëhet e disponueshme për klientin pasi puna të përfundojë.");
@@ -328,10 +438,13 @@ function downloadInvoicePDF(task) {
   }
 
   const vatRate = 0.18;
-  const netAmount = price / (1 + vatRate);
-  const vatAmount = price - netAmount;
-  const today = new Intl.DateTimeFormat("sq-XK").format(new Date());
-  const invoiceNumber = `AP-${new Date().getFullYear()}-${String(task.id).padStart(4, "0")}`;
+  const netAmount = Math.round((price / (1 + vatRate)) * 100) / 100;
+  const vatAmount = Math.round((price - netAmount) * 100) / 100;
+  const invoiceDate = task.created_at
+    ? new Date(`${String(task.created_at).slice(0, 10)}T12:00:00`)
+    : new Date();
+  const invoiceDateLabel = new Intl.DateTimeFormat("sq-XK").format(invoiceDate);
+  const invoiceNumber = `AP-${invoiceDate.getFullYear()}-${String(task.id).padStart(4, "0")}`;
 
   doc.setFillColor(17, 24, 39);
   doc.rect(0, 0, 210, 42, "F");
@@ -360,24 +473,40 @@ function downloadInvoicePDF(task) {
   doc.setTextColor(252, 165, 165);
   doc.text(`Nr. faturës: ${invoiceNumber}`, 195, 25, { align: "right" });
   doc.setTextColor(209, 213, 219);
-  doc.text(`Data: ${today}`, 195, 33, { align: "right" });
+  doc.text(`Data: ${invoiceDateLabel}`, 195, 33, { align: "right" });
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(15, 52, 180, 28, 3, 3, "FD");
+  doc.roundedRect(15, 52, 180, 37, 3, 3, "FD");
   doc.setTextColor(30, 41, 59);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
-  doc.text("TË DHËNAT E VETURËS DHE SERVISIT", 20, 60);
+  doc.text("TË DHËNAT E KLIENTIT", 20, 60);
   doc.setFont("helvetica", "normal");
-  doc.text(`ID e veturës: #${task.vehicle_id}`, 20, 70);
-  doc.text(`Mekaniku: ${task.assigned_to || "Stafi Auto Pro"}`, 120, 70);
-  doc.text(`Statusi: ${taskStatusLabels[task.status] || task.status}`, 20, 76);
-  doc.text("Monedha: EUR (€)", 120, 76);
+  doc.setFontSize(9);
+  doc.text(`Klienti: ${currentUser.name || "Klient Auto Pro"}`, 20, 70);
+  doc.text(`Emaili: ${currentUser.email || "—"}`, 20, 78);
+  doc.text(`Telefoni: ${currentUser.phone || "—"}`, 120, 78);
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(15, 96, 180, 30, 3, 3, "FD");
+  doc.setTextColor(30, 41, 59);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("TË DHËNAT E VETURËS DHE SERVISIT", 20, 104);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  const vehicleInfo = task.vehicle_description
+    || (task.vehicle_plate ? `Targa ${task.vehicle_plate}` : Number(task.vehicle_id) > 0 ? `Vetura #${task.vehicle_id}` : "Vetura e klientit");
+  doc.text(`Vetura: ${vehicleInfo.slice(0, 90)}`, 20, 113);
+  doc.text(`Mekaniku: ${task.assigned_to || "Stafi Auto Pro"}`, 120, 113);
+  doc.text(`Puna: ${taskStatusLabels[task.status] || task.status}`, 20, 121);
+  doc.text("Monedha: EUR (€)", 120, 121);
 
   doc.autoTable({
-    startY: 88,
-    head: [["Nr.", "Përshkrimi i shërbimit", "Sasia", "Çmimi", "Totali"]],
+    startY: 134,
+    head: [["Nr.", "Përshkrimi i shërbimit", "Sasia", "Çmimi (TVSH përfshirë)", "Totali"]],
     body: [[
       "1",
       task.title,
@@ -447,7 +576,7 @@ function downloadInvoicePDF(task) {
     285,
     { align: "center" }
   );
-  doc.save(`Fatura_${invoiceNumber}_Vetura_${task.vehicle_id}.pdf`);
+  doc.save(`Fatura_${invoiceNumber}.pdf`);
 }
 
 function showTaskLoginNotice() {
@@ -469,6 +598,17 @@ async function initializeTasks() {
   try {
     const sessionData = await AutoProAPI.getSession();
     currentUser = sessionData.user;
+    try {
+      await loadServicePricing();
+    } catch (error) {
+      console.error("Could not load service pricing:", error);
+      document.getElementById("service-pricing-list").replaceChildren(
+        Object.assign(document.createElement("p"), {
+          className: "empty-state",
+          textContent: error instanceof Error ? error.message : "Çmimorja nuk u ngarkua.",
+        })
+      );
+    }
     if (!currentUser) {
       showTaskLoginNotice();
       return;
@@ -492,6 +632,14 @@ async function initializeTasks() {
       document.getElementById("frontend-admin-link").hidden = false;
       document.getElementById("admin-bookings-panel").hidden = false;
       taskForm.hidden = false;
+      try {
+        await loadCustomerOptions();
+      } catch (error) {
+        console.error("Could not load customers for task creation:", error);
+        taskFormStatus.textContent =
+          error instanceof Error ? error.message : "Lista e klientëve nuk u ngarkua.";
+        taskFormStatus.dataset.state = "error";
+      }
       if (currentUser.vehicle_id) {
         document.getElementById("task-vehicle-id").value = currentUser.vehicle_id;
       }
@@ -535,7 +683,10 @@ servicePreset.addEventListener("change", () => {
   if (!service) return;
   document.getElementById("task-title").value = service.service_name;
   document.getElementById("task-price").value = Number(service.default_price).toFixed(2);
+  updateTaskPriceBreakdown();
 });
+
+document.getElementById("task-price").addEventListener("input", updateTaskPriceBreakdown);
 
 taskForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -546,10 +697,16 @@ taskForm.addEventListener("submit", async (event) => {
   taskFormStatus.dataset.state = "pending";
   try {
     const assignedTo = String(formData.get("assigned_to")).trim();
+    const customerUserId = String(formData.get("customer_user_id")).trim();
+    const bookingId = String(formData.get("booking_id")).trim();
+    const vehicleId = String(formData.get("vehicle_id")).trim();
     const result = await AutoProAPI.createTask({
       title: String(formData.get("title")).trim(),
-      vehicle_id: Number(formData.get("vehicle_id")),
+      vehicle_id: vehicleId ? Number(vehicleId) : null,
       vehicle_plate: String(formData.get("vehicle_plate") || "").trim(),
+      vehicle_description: String(formData.get("vehicle_description") || "").trim(),
+      customer_user_id: customerUserId ? Number(customerUserId) : null,
+      booking_id: bookingId ? Number(bookingId) : null,
       assigned_to: assignedTo ? Number(assignedTo) : null,
       price: String(formData.get("price")),
     });
@@ -557,9 +714,13 @@ taskForm.addEventListener("submit", async (event) => {
       throw new Error(result.message || result.error || "Detyra nuk u ruajt.");
     }
     taskForm.reset();
+    updateTaskPriceBreakdown();
     taskFormStatus.textContent = result.message;
     taskFormStatus.dataset.state = "success";
     await loadTasks();
+    if (currentUser.role === "admin") {
+      await loadAdminBookings();
+    }
   } catch (error) {
     console.error("Could not create service task:", error);
     taskFormStatus.textContent =
@@ -568,6 +729,29 @@ taskForm.addEventListener("submit", async (event) => {
   } finally {
     submit.disabled = false;
   }
+});
+
+document.getElementById("admin-bookings-list").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-create-task-from-booking]");
+  if (!button) return;
+
+  const booking = adminBookings.find(
+    (item) => Number(item.id) === Number(button.dataset.createTaskFromBooking)
+  );
+  if (!booking) return;
+
+  taskForm.reset();
+  document.getElementById("task-booking-id").value = booking.id;
+  document.getElementById("task-customer-user-id").value = String(booking.user_id);
+  document.getElementById("task-title").value = booking.service_name;
+  document.getElementById("task-vehicle-description").value = booking.vehicle || "";
+  taskFormStatus.textContent = booking.status === "completed"
+    ? "Rezervimi është përfunduar. Zgjedh shërbimin e kryer dhe çmimin; puna do të regjistrohet e përfunduar dhe klienti do të mund ta shkarkojë faturën."
+    : "Klienti dhe vetura u lidhën me rezervimin. Zgjedh shërbimin e kryer ose vendos çmimin përpara ruajtjes.";
+  taskFormStatus.dataset.state = "pending";
+  updateTaskPriceBreakdown();
+  taskForm.scrollIntoView({ behavior: "smooth", block: "center" });
+  servicePreset.focus();
 });
 
 document.getElementById("task-list").addEventListener("click", async (event) => {
@@ -630,18 +814,35 @@ document.getElementById("admin-bookings-list").addEventListener("submit", async 
   status.textContent = "Duke ruajtur rezervimin...";
   status.dataset.state = "pending";
   try {
+    const nextBookingStatus = form.elements.status.value;
     await AutoProAPI.updateBooking({
       id: Number(form.dataset.bookingId),
-      status: form.elements.status.value,
+      status: nextBookingStatus,
       admin_note: form.elements.admin_note.value.trim(),
     });
-    status.textContent = "Rezervimi u përditësua.";
+
+    let message = "Rezervimi u përditësua.";
+    if (nextBookingStatus === "completed") {
+      const linkedTask = serviceTasks.find(
+        (task) => Number(task.booking_id) === Number(form.dataset.bookingId)
+      );
+      if (linkedTask && linkedTask.status !== "DONE") {
+        await AutoProAPI.updateTaskStatus(Number(linkedTask.id), "DONE");
+        await loadTasks();
+        message = "Rezervimi u përditësua dhe puna u përfundua. Fatura është e disponueshme për klientin.";
+      } else if (!linkedTask) {
+        message += " Regjistro punën dhe çmimin për ta bërë faturën të disponueshme.";
+      }
+    }
+    status.textContent = message;
     status.dataset.state = "success";
     await loadAdminBookings();
   } catch (error) {
     console.error("Could not update booking:", error);
     status.textContent =
-      error instanceof Error ? error.message : "Rezervimi nuk u përditësua.";
+      error instanceof Error
+        ? `Rezervimi/puna nuk u përditësua plotësisht: ${error.message}`
+        : "Rezervimi nuk u përditësua.";
     status.dataset.state = "error";
     button.disabled = false;
   }

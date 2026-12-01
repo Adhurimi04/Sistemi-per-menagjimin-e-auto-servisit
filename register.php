@@ -25,7 +25,7 @@
       <span class="eyebrow">KLIENT I RI</span>
       <h1>Krijo llogarinë <span>tënde.</span></h1>
       <p class="account-lead">Rezervo lehtë dhe mbaji të gjitha shërbimet në një vend.</p>
-      <form id="account-form" data-action="register" class="account-form">
+      <form id="account-form" data-action="register" class="account-form" method="post" action="backend/api/auth.php?action=register">
         <label for="name">Emri dhe mbiemri</label>
         <input id="name" name="name" type="text" autocomplete="name" required minlength="2" maxlength="120" placeholder="Emri juaj">
         <label for="email">Emaili</label>
@@ -40,7 +40,7 @@
       <p class="account-switch">Ke llogari? <a href="login.php">Kyçu këtu</a></p>
     </section>
   </main>
-  <script src="frontend/js/api.js" defer></script>
-  <script src="assets/account.js?v=2" defer></script>
+  <script src="frontend/js/api.js?v=5" defer></script>
+  <script src="assets/account.js?v=4" defer></script>
 </body>
 </html>

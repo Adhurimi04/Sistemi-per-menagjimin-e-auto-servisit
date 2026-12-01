@@ -250,6 +250,10 @@ async function initializeDashboard() {
       : `Llogaria jote: ${user.email} · ${user.phone}. Kërko termin dhe ndiq përditësimet.`;
   document.getElementById("history-title").textContent =
     user.role === "admin" ? "Të gjitha rezervimet" : "Historiku yt";
+  document.querySelector(".dashboard-task-link").textContent =
+    user.role === "admin"
+      ? "Hap punët e servisit për të regjistruar punën dhe faturën ↗"
+      : "Shiko punët e servisit dhe faturat PDF ↗";
 
   if (user.role === "admin") {
     document.getElementById("booking-panel").hidden = true;
@@ -355,14 +359,28 @@ document.getElementById("bookings-list").addEventListener("submit", async (event
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
+    const nextStatus = form.elements.status.value;
     await AutoProAPI.updateBooking({
       id: Number(form.dataset.bookingId),
-      status: form.elements.status.value,
+      status: nextStatus,
       admin_note: form.elements.admin_note.value.trim(),
     });
+    let message = "Rezervimi u përditësua.";
+    if (nextStatus === "completed") {
+      const { data: tasks } = await AutoProAPI.getTasks();
+      const linkedTask = tasks.find(
+        (task) => Number(task.booking_id) === Number(form.dataset.bookingId)
+      );
+      if (linkedTask && linkedTask.status !== "DONE") {
+        await AutoProAPI.updateTaskStatus(Number(linkedTask.id), "DONE");
+        message = "Rezervimi dhe puna u shënuan si të përfunduara; fatura është e disponueshme për klientin.";
+      } else if (!linkedTask) {
+        message += " Regjistro punën dhe çmimin në panelin e punëve për ta krijuar faturën.";
+      }
+    }
     const { bookings } = await AutoProAPI.getBookings();
     renderBookings(bookings);
-    setMessage(document.getElementById("dashboard-status"), "Rezervimi u përditësua.", "success");
+    setMessage(document.getElementById("dashboard-status"), message, "success");
   } catch (error) {
     showDashboardError(document.getElementById("dashboard-status"), error);
     button.disabled = false;

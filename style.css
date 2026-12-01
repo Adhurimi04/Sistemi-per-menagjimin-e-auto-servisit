@@ -1747,3 +1747,288 @@ img {
     display: none;
   }
 }
+
+.service-pricing {
+  margin: 0 0 30px;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(20, 25, 32, 0.96), rgba(11, 14, 18, 0.94));
+}
+
+.service-pricing-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.service-pricing-heading h3 {
+  margin: 8px 0 0;
+  color: #fff;
+  font-size: clamp(20px, 2.5vw, 27px);
+}
+
+.service-pricing-heading > p {
+  max-width: 430px;
+  margin: 0;
+  color: #aab2bd;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.service-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.service-price-card {
+  display: flex;
+  min-height: 140px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.service-price-card h4 {
+  margin: 0;
+  color: #e8ebef;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.service-price-card strong {
+  color: #fff;
+  font-size: 23px;
+  letter-spacing: -0.5px;
+}
+
+.service-price-card span {
+  color: #9da6b2;
+  font-size: 11px;
+}
+
+.task-form {
+  margin-bottom: 26px;
+  padding: clamp(20px, 3vw, 30px);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  border-radius: 16px;
+  background: #11161d;
+}
+
+.task-form h3 {
+  margin: 0 0 20px;
+  color: #fff;
+}
+
+.task-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.task-form .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.task-form .form-group label,
+.task-filter-bar label {
+  color: #cbd1d9;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-form .form-group input,
+.task-form .form-group select,
+.task-filter-bar select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #343c47;
+  border-radius: 8px;
+  background: #0c1015;
+  color: #f5f6f7;
+  font: inherit;
+}
+
+.task-price-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 18px 0;
+  padding: 15px 17px;
+  border: 1px solid #303844;
+  border-radius: 10px;
+  background: #0c1015;
+  color: #aab2bd;
+  font-size: 12px;
+}
+
+.task-price-breakdown span {
+  display: flex;
+  flex: 1 1 130px;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-price-breakdown strong {
+  color: #eef0f3;
+  white-space: nowrap;
+}
+
+.task-price-breakdown .task-price-total strong {
+  color: #fff;
+  font-size: 14px;
+}
+
+.task-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0 12px;
+}
+
+.task-filter-bar select {
+  width: auto;
+  min-width: 170px;
+}
+
+.task-filter-bar > span {
+  margin-left: auto;
+  color: #aab2bd;
+  font-size: 12px;
+}
+
+.task-list,
+.bookings-list {
+  display: grid;
+  gap: 14px;
+}
+
+.task-card {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: #11161d;
+}
+
+.task-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.task-card-heading h3 {
+  margin: 0;
+  color: #f5f6f7;
+  font-size: 16px;
+}
+
+.task-status {
+  padding: 6px 10px;
+  border: 1px solid #343c47;
+  border-radius: 999px;
+  background: #0c1015;
+  color: #e5e7eb;
+  font: inherit;
+  font-size: 11px;
+}
+
+.task-card .booking-detail {
+  margin: 12px 0;
+  color: #aab2bd;
+  font-size: 12px;
+}
+
+.task-card .task-price {
+  margin: 0 0 14px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.task-price-unset {
+  color: #fca5a5 !important;
+}
+
+.task-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.task-invoice-button,
+.task-delete-button,
+.booking-create-task-button {
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.task-invoice-button:hover,
+.task-delete-button:hover,
+.booking-create-task-button:hover {
+  background: rgba(239, 68, 68, 0.24);
+}
+
+.booking-create-task-button {
+  margin-top: 14px;
+}
+
+.booking-invoice-note {
+  margin: 14px 0 0;
+  color: #fbbf24;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.booking-work-order-link {
+  display: inline-flex;
+  margin-top: 14px;
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .service-pricing-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .task-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .task-filter-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .task-filter-bar select {
+    width: 100%;
+  }
+
+  .task-filter-bar > span {
+    margin-left: 0;
+  }
+}

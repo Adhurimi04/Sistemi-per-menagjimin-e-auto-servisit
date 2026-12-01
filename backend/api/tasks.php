@@ -11,29 +11,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-try {
-    $user = app_require_user(app_database());
-    $role = $user['role'];
-    $method = $_SERVER['REQUEST_METHOD'];
-
-    $conn = app_tasks_database();
-
-    $priceColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'price'");
-    if ($priceColumn->num_rows === 0) {
-        $conn->query(
-            'ALTER TABLE service_tasks
-             ADD COLUMN price DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER status'
-        );
-    }
-    $plateColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'vehicle_plate'");
-    if ($plateColumn->num_rows === 0) {
-        $conn->query(
-            'ALTER TABLE service_tasks
-             ADD COLUMN vehicle_plate VARCHAR(30) NULL AFTER vehicle_id'
-        );
-    }
-
-    $conn->query(
+function app_ensure_service_catalog(mysqli $connection): void
+{
+    $connection->query(
         "CREATE TABLE IF NOT EXISTS service_catalog (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
             service_name VARCHAR(150) NOT NULL,
@@ -41,9 +21,11 @@ try {
             UNIQUE KEY uq_service_catalog_name (service_name)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    $catalogCount = (int) $conn->query('SELECT COUNT(*) AS total FROM service_catalog')->fetch_assoc()['total'];
+    $catalogCount = (int) $connection->query(
+        'SELECT COUNT(*) AS total FROM service_catalog'
+    )->fetch_assoc()['total'];
     if ($catalogCount === 0) {
-        $catalogInsert = $conn->prepare(
+        $catalogInsert = $connection->prepare(
             'INSERT INTO service_catalog (service_name, default_price) VALUES (?, ?)'
         );
         $catalogServices = [
@@ -60,27 +42,96 @@ try {
             $catalogInsert->execute();
         }
     }
+}
+
+try {
+    $method = $_SERVER['REQUEST_METHOD'];
+    if ($method === 'GET' && ($_GET['action'] ?? '') === 'pricing') {
+        $conn = app_tasks_database();
+        if (app_database_config()['create_database']) {
+            app_ensure_service_catalog($conn);
+        }
+        $catalog = $conn->query(
+            'SELECT id, service_name, default_price FROM service_catalog ORDER BY service_name'
+        )->fetch_all(MYSQLI_ASSOC);
+        app_json_response(['catalog' => $catalog]);
+    }
+
+    $user = app_require_user(app_database());
+    $role = $user['role'];
+
+    $conn = app_tasks_database();
+
+    if (app_database_config()['create_database']) {
+        $priceColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'price'");
+        if ($priceColumn->num_rows === 0) {
+            $conn->query(
+                'ALTER TABLE service_tasks
+                 ADD COLUMN price DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER status'
+            );
+        }
+        $plateColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'vehicle_plate'");
+        if ($plateColumn->num_rows === 0) {
+            $conn->query(
+                'ALTER TABLE service_tasks
+                 ADD COLUMN vehicle_plate VARCHAR(30) NULL AFTER vehicle_id'
+            );
+        }
+        $vehicleDescriptionColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'vehicle_description'");
+        if ($vehicleDescriptionColumn->num_rows === 0) {
+            $conn->query(
+                'ALTER TABLE service_tasks
+                 ADD COLUMN vehicle_description VARCHAR(160) NOT NULL DEFAULT \'\' AFTER vehicle_plate'
+            );
+        }
+        $customerColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'customer_user_id'");
+        if ($customerColumn->num_rows === 0) {
+            $conn->query(
+                'ALTER TABLE service_tasks
+                 ADD COLUMN customer_user_id BIGINT UNSIGNED NULL AFTER vehicle_description'
+            );
+        }
+        $bookingColumn = $conn->query("SHOW COLUMNS FROM service_tasks LIKE 'booking_id'");
+        if ($bookingColumn->num_rows === 0) {
+            $conn->query(
+                'ALTER TABLE service_tasks
+                 ADD COLUMN booking_id BIGINT UNSIGNED NULL AFTER customer_user_id'
+            );
+        }
+        $customerIndex = $conn->query("SHOW INDEX FROM service_tasks WHERE Key_name = 'idx_service_tasks_customer'");
+        if ($customerIndex->num_rows === 0) {
+            $conn->query('ALTER TABLE service_tasks ADD INDEX idx_service_tasks_customer (customer_user_id)');
+        }
+        $bookingIndex = $conn->query("SHOW INDEX FROM service_tasks WHERE Key_name = 'uq_service_tasks_booking'");
+        if ($bookingIndex->num_rows === 0) {
+            $conn->query('ALTER TABLE service_tasks ADD UNIQUE KEY uq_service_tasks_booking (booking_id)');
+        }
+
+        app_ensure_service_catalog($conn);
+    }
 
     if ($method === 'GET') {
         $vehiclePlate = trim((string) ($user['vehicle_plate'] ?? ''));
-        if ($role === 'client' && $user['vehicle_id'] === null && $vehiclePlate === '') {
-            app_json_response(['success' => true, 'data' => [], 'catalog' => []]);
-        }
 
         if ($role === 'client') {
             $statement = $conn->prepare(
-                'SELECT id, vehicle_id, vehicle_plate, assigned_to, title, status, price
+                'SELECT id, vehicle_id, vehicle_plate, vehicle_description, customer_user_id,
+                        booking_id, assigned_to, title, status, price, created_at
                  FROM service_tasks
-                 WHERE (vehicle_id = ? AND ? > 0) OR (vehicle_plate = ? AND ? <> \'\')
+                 WHERE customer_user_id = ?
+                    OR (vehicle_id = ? AND ? > 0)
+                    OR (vehicle_plate = ? AND ? <> \'\')
                  ORDER BY created_at DESC'
             );
+            $userId = (int) $user['id'];
             $vehicleId = (int) ($user['vehicle_id'] ?? 0);
-            $statement->bind_param('iiss', $vehicleId, $vehicleId, $vehiclePlate, $vehiclePlate);
+            $statement->bind_param('iiiss', $userId, $vehicleId, $vehicleId, $vehiclePlate, $vehiclePlate);
             $statement->execute();
             $result = $statement->get_result();
         } else {
             $result = $conn->query(
-                'SELECT id, vehicle_id, vehicle_plate, assigned_to, title, status, price
+                'SELECT id, vehicle_id, vehicle_plate, vehicle_description, customer_user_id,
+                        booking_id, assigned_to, title, status, price, created_at
                  FROM service_tasks ORDER BY created_at DESC'
             );
         }
@@ -196,7 +247,84 @@ try {
         app_json_response(['success' => false, 'message' => 'Targa nuk është e vlefshme.'], 400);
     }
     $vehiclePlate = strtoupper(trim($vehiclePlateInput));
-    $status = (string) ($data['status'] ?? 'TODO');
+    $vehicleDescriptionInput = $data['vehicle_description'] ?? '';
+    if (!is_string($vehicleDescriptionInput)) {
+        app_json_response(['success' => false, 'message' => 'Përshkrimi i veturës nuk është i vlefshëm.'], 400);
+    }
+    $vehicleDescription = trim($vehicleDescriptionInput);
+    if (mb_strlen($vehicleDescription) > 160) {
+        app_json_response(['success' => false, 'message' => 'Përshkrimi i veturës nuk mund të kalojë 160 karaktere.'], 400);
+    }
+
+    $customerUserInput = $data['customer_user_id'] ?? null;
+    $customerUserId = $customerUserInput === null || $customerUserInput === ''
+        ? null
+        : filter_var($customerUserInput, FILTER_VALIDATE_INT);
+    if ($customerUserInput !== null && $customerUserInput !== '' && (!$customerUserId || $customerUserId < 1)) {
+        app_json_response(['success' => false, 'message' => 'Klienti i zgjedhur nuk është i vlefshëm.'], 400);
+    }
+
+    $bookingInput = $data['booking_id'] ?? null;
+    $bookingId = $bookingInput === null || $bookingInput === ''
+        ? null
+        : filter_var($bookingInput, FILTER_VALIDATE_INT);
+    if ($bookingInput !== null && $bookingInput !== '' && (!$bookingId || $bookingId < 1)) {
+        app_json_response(['success' => false, 'message' => 'Rezervimi i zgjedhur nuk është i vlefshëm.'], 400);
+    }
+
+    $bookingStatus = null;
+    if ($bookingId !== null) {
+        $bookingQuery = app_database()->prepare(
+            'SELECT b.id, b.user_id, b.vehicle, b.status
+             FROM bookings b WHERE b.id = ?'
+        );
+        $bookingQuery->execute([$bookingId]);
+        $booking = $bookingQuery->fetch();
+        if (!$booking) {
+            app_json_response(['success' => false, 'message' => 'Rezervimi nuk u gjet.'], 404);
+        }
+        if ($booking['status'] === 'cancelled') {
+            app_json_response(['success' => false, 'message' => 'Nuk mund të krijohet punë për një rezervim të anuluar.'], 409);
+        }
+        if ($customerUserId !== null && $customerUserId !== (int) $booking['user_id']) {
+            app_json_response(['success' => false, 'message' => 'Klienti nuk përputhet me rezervimin.'], 422);
+        }
+        $customerUserId = (int) $booking['user_id'];
+        $bookingStatus = $booking['status'];
+        if ($vehicleDescription === '') {
+            $vehicleDescription = trim((string) $booking['vehicle']);
+        }
+
+        $existingBookingTask = $conn->prepare('SELECT id FROM service_tasks WHERE booking_id = ? LIMIT 1');
+        $existingBookingTask->bind_param('i', $bookingId);
+        $existingBookingTask->execute();
+        $existingTask = $existingBookingTask->get_result()->fetch_assoc();
+        if ($existingTask) {
+            app_json_response([
+                'success' => false,
+                'message' => 'Për këtë rezervim ekziston tashmë puna e servisit #' . $existingTask['id'] . '.',
+            ], 409);
+        }
+    }
+
+    if ($customerUserId !== null) {
+        $customerQuery = app_database()->prepare(
+            'SELECT id, role, vehicle_id, vehicle_plate, is_active FROM users WHERE id = ?'
+        );
+        $customerQuery->execute([$customerUserId]);
+        $customer = $customerQuery->fetch();
+        if (!$customer || $customer['role'] !== 'client' || (int) $customer['is_active'] !== 1) {
+            app_json_response(['success' => false, 'message' => 'Zgjedh një llogari klienti aktive.'], 422);
+        }
+        if ($vehicleId === null && $customer['vehicle_id'] !== null) {
+            $vehicleId = (int) $customer['vehicle_id'];
+        }
+        if ($vehiclePlate === '' && !empty($customer['vehicle_plate'])) {
+            $vehiclePlate = strtoupper(trim($customer['vehicle_plate']));
+        }
+    }
+
+    $status = (string) ($data['status'] ?? ($bookingStatus === 'completed' ? 'DONE' : 'TODO'));
     $price = $data['price'] ?? '0.00';
     if (is_float($price) || is_int($price)) {
         $price = number_format((float) $price, 2, '.', '');
@@ -213,29 +341,58 @@ try {
     if ($vehicleId !== null && (!$vehicleId || $vehicleId < 1)) {
         app_json_response(['success' => false, 'message' => 'ID e veturës nuk është e vlefshme.'], 400);
     }
-    if ($vehicleId === null && $vehiclePlate === '') {
-        app_json_response(['success' => false, 'message' => 'Plotëso ID-në e veturës ose targën.'], 400);
+    if ($vehicleId === null && $vehiclePlate === '' && $customerUserId === null) {
+        app_json_response(['success' => false, 'message' => 'Zgjedh një klient ose plotëso ID-në e veturës/targën.'], 400);
     }
     $vehicleId = $vehicleId ?? 0;
     if (!in_array($status, ['TODO', 'IN_PROGRESS', 'DONE'], true)) {
         app_json_response(['success' => false, 'message' => 'Statusi nuk është i vlefshëm.'], 400);
     }
-    if (!is_string($price) || !preg_match('/\A(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,2})?\z/', $price)) {
-        app_json_response(['success' => false, 'message' => 'Çmimi duhet të jetë një vlerë e vlefshme deri në dy shifra dhjetore.'], 400);
+    if (!is_string($price) || !preg_match('/\A(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,2})?\z/', $price) || (float) $price <= 0) {
+        app_json_response(['success' => false, 'message' => 'Çmimi duhet të jetë më i madh se 0.00 € dhe deri në dy shifra dhjetore.'], 400);
     }
 
     if ($assignedTo === null) {
         $insert = $conn->prepare(
-            'INSERT INTO service_tasks (vehicle_id, vehicle_plate, assigned_to, title, status, price)
-             VALUES (?, ?, NULL, ?, ?, ?)'
+            'INSERT INTO service_tasks
+                (vehicle_id, vehicle_plate, vehicle_description, customer_user_id, booking_id,
+                 assigned_to, title, status, price)
+             VALUES (?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), NULL, ?, ?, ?)'
         );
-        $insert->bind_param('issss', $vehicleId, $vehiclePlate, $title, $status, $price);
+        $customerIdForInsert = $customerUserId ?? 0;
+        $bookingIdForInsert = $bookingId ?? 0;
+        $insert->bind_param(
+            'issiisss',
+            $vehicleId,
+            $vehiclePlate,
+            $vehicleDescription,
+            $customerIdForInsert,
+            $bookingIdForInsert,
+            $title,
+            $status,
+            $price
+        );
     } else {
         $insert = $conn->prepare(
-            'INSERT INTO service_tasks (vehicle_id, vehicle_plate, assigned_to, title, status, price)
-             VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO service_tasks
+                (vehicle_id, vehicle_plate, vehicle_description, customer_user_id, booking_id,
+                 assigned_to, title, status, price)
+             VALUES (?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?)'
         );
-        $insert->bind_param('isisss', $vehicleId, $vehiclePlate, $assignedTo, $title, $status, $price);
+        $customerIdForInsert = $customerUserId ?? 0;
+        $bookingIdForInsert = $bookingId ?? 0;
+        $insert->bind_param(
+            'issiiisss',
+            $vehicleId,
+            $vehiclePlate,
+            $vehicleDescription,
+            $customerIdForInsert,
+            $bookingIdForInsert,
+            $assignedTo,
+            $title,
+            $status,
+            $price
+        );
     }
     $insert->execute();
     $newTaskId = $conn->insert_id;

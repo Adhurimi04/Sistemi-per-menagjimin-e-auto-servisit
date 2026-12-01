@@ -25,7 +25,7 @@
       <span class="eyebrow">MIRË SE U KTHEVE</span>
       <h1>Kyçu në <span>llogarinë tënde.</span></h1>
       <p class="account-lead">Menaxho rezervimet dhe shiko përditësimet e servisit.</p>
-      <form id="account-form" data-action="login" class="account-form">
+      <form id="account-form" data-action="login" class="account-form" method="post" action="backend/api/auth.php?action=login">
         <label for="email">Emaili</label>
         <input id="email" name="email" type="email" autocomplete="email" required maxlength="190" placeholder="emri@email.com">
         <label for="password">Fjalëkalimi</label>
@@ -36,7 +36,7 @@
       <p class="account-switch">Nuk ke llogari? <a href="register.php">Regjistrohu këtu</a></p>
     </section>
   </main>
-  <script src="frontend/js/api.js" defer></script>
-  <script src="assets/account.js?v=2" defer></script>
+  <script src="frontend/js/api.js?v=5" defer></script>
+  <script src="assets/account.js?v=4" defer></script>
 </body>
 </html>

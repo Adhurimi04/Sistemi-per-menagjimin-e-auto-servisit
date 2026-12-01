@@ -1,4 +1,8 @@
-const API_BASE = new URL("../../backend/api/", document.currentScript.src);
+const API_SCRIPT_URL = new URL(document.currentScript.src);
+if (window.location.hostname.endsWith(".infinityfreeapp.com")) {
+  API_SCRIPT_URL.protocol = "https:";
+}
+const API_BASE = new URL("../../backend/api/", API_SCRIPT_URL);
 let csrfTokenPromise = null;
 
 class AutoProApiError extends Error {
@@ -24,6 +28,8 @@ async function request(endpoint, { method = "GET", body, cache = "no-store" } = 
   const response = await fetch(new URL(endpoint, API_BASE), {
     method: requestMethod,
     credentials: "same-origin",
+    redirect: "error",
+    referrerPolicy: "same-origin",
     cache,
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -98,6 +104,7 @@ const AutoProAPI = Object.freeze({
     return result;
   },
   getTasks: () => request("tasks.php"),
+  getServicePricing: () => request("tasks.php?action=pricing"),
   createTask: (task) => request("tasks.php", { method: "POST", body: task }),
   updateTaskStatus: (id, status) =>
     request("tasks.php", { method: "PUT", body: { id, status } }),

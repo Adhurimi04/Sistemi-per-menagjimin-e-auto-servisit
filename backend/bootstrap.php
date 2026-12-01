@@ -16,14 +16,16 @@ function app_database(): PDO
     $user = $config['user'];
     $password = $config['password'];
 
-    $server = new PDO(
-        "mysql:host={$host};charset=utf8mb4",
-        $user,
-        $password,
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-    );
-    $quotedName = '`' . str_replace('`', '``', $name) . '`';
-    $server->exec("CREATE DATABASE IF NOT EXISTS {$quotedName} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    if ($config['create_database']) {
+        $server = new PDO(
+            "mysql:host={$host};charset=utf8mb4",
+            $user,
+            $password,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $quotedName = '`' . str_replace('`', '``', $name) . '`';
+        $server->exec("CREATE DATABASE IF NOT EXISTS {$quotedName} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    }
 
     $connection = new PDO(
         "mysql:host={$host};dbname={$name};charset=utf8mb4",
@@ -36,7 +38,9 @@ function app_database(): PDO
         ]
     );
 
-    app_ensure_schema($connection);
+    if ($config['create_database']) {
+        app_ensure_schema($connection);
+    }
 
     return $connection;
 }
@@ -157,8 +161,12 @@ function app_json_response(array $payload, int $status = 200): void
 
 function app_request_data(): array
 {
-    $data = json_decode(file_get_contents('php://input'), true);
-    return is_array($data) ? $data : [];
+    $rawBody = file_get_contents('php://input');
+    $data = json_decode($rawBody === false ? '' : $rawBody, true);
+    if (is_array($data)) {
+        return $data;
+    }
+    return is_array($_POST) ? $_POST : [];
 }
 
 function app_csrf_token(): string

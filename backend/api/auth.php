@@ -3,6 +3,24 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../bootstrap.php';
 app_start_session();
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+function app_auth_password_columns(PDO $db): array
+{
+    $columns = $db->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN);
+    $passwordColumns = array_values(array_intersect(['password_hash', 'password'], $columns));
+    if (!$passwordColumns) {
+        throw new RuntimeException('The users table needs a password_hash or password column.');
+    }
+
+    return $passwordColumns;
+}
 
 try {
     $db = app_database();
@@ -41,9 +59,21 @@ try {
             app_json_response(['error' => 'Fjalëkalimi duhet të ketë 10 deri në 72 karaktere.'], 422);
         }
 
-        $statement = $db->prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)');
+        $passwordColumns = app_auth_password_columns($db);
+        $columnList = implode(', ', array_map(
+            static fn (string $column): string => '`' . $column . '`',
+            $passwordColumns
+        ));
+        $placeholders = implode(', ', array_fill(0, count($passwordColumns), '?'));
+        $statement = $db->prepare(
+            "INSERT INTO users (name, email, phone, {$columnList}) VALUES (?, ?, ?, {$placeholders})"
+        );
+        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
         try {
-            $statement->execute([$name, $email, $phone, password_hash($password, PASSWORD_DEFAULT)]);
+            $statement->execute(array_merge(
+                [$name, $email, $phone],
+                array_fill(0, count($passwordColumns), $passwordHash)
+            ));
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
                 app_json_response(['error' => 'Ky email është regjistruar tashmë.'], 409);
@@ -60,11 +90,27 @@ try {
     if ($action === 'login') {
         $email = strtolower(trim((string) ($data['email'] ?? '')));
         $password = (string) ($data['password'] ?? '');
-        $statement = $db->prepare('SELECT id, password_hash, is_active FROM users WHERE email = ?');
+        $passwordColumns = app_auth_password_columns($db);
+        $columnList = implode(', ', array_map(
+            static fn (string $column): string => '`' . $column . '`',
+            $passwordColumns
+        ));
+        $statement = $db->prepare(
+            "SELECT id, is_active, {$columnList} FROM users WHERE email = ?"
+        );
         $statement->execute([$email]);
         $user = $statement->fetch();
 
-        if (!$user || !password_verify($password, $user['password_hash'])) {
+        $passwordIsValid = false;
+        if ($user) {
+            foreach ($passwordColumns as $column) {
+                if (is_string($user[$column] ?? null) && password_verify($password, $user[$column])) {
+                    $passwordIsValid = true;
+                    break;
+                }
+            }
+        }
+        if (!$user || !$passwordIsValid) {
             app_json_response(['error' => 'Emaili ose fjalëkalimi nuk është i saktë.'], 401);
         }
         if ((int) $user['is_active'] !== 1) {

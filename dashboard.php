@@ -18,7 +18,7 @@ if (empty($_SESSION['user_id'])) {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body class="dashboard-page">
   <header class="header">
@@ -130,7 +130,7 @@ if (empty($_SESSION['user_id'])) {
     <p id="dashboard-status" class="account-status" role="status" aria-live="polite"></p>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js" defer></script>
-  <script src="frontend/js/api.js" defer></script>
-  <script src="assets/dashboard.js" defer></script>
+  <script src="frontend/js/api.js?v=3" defer></script>
+  <script src="assets/dashboard.js?v=3" defer></script>
 </body>
 </html>

@@ -3,12 +3,17 @@ const accountStatus = document.getElementById("account-status");
 
 function getDestination(user) {
   return user.role === "admin" || user.role === "mechanic"
-    ? "frontend/"
+    ? "frontend/index.html"
     : "dashboard.php";
 }
 
 async function submitAccountForm(event) {
   event.preventDefault();
+  event.stopImmediatePropagation();
+  if (!accountForm.checkValidity()) {
+    accountForm.reportValidity();
+    return;
+  }
   const button = accountForm.querySelector('button[type="submit"]');
   const originalText = button.textContent;
   button.disabled = true;
