@@ -123,9 +123,25 @@ function renderServices(services) {
   for (const service of services) {
     const row = element("div", "service-admin-row");
     const info = element("div");
+    const nameInput = element("input");
+    nameInput.value = service.name;
+    nameInput.dataset.editServiceName = service.id;
+    const descInput = element("input");
+    descInput.value = service.description || "";
+    descInput.dataset.editServiceDescription = service.id;
+    const priceInput = element("input");
+    priceInput.type = "number";
+    priceInput.min = "0";
+    priceInput.step = "0.01";
+    priceInput.value = service.price || "0";
+    priceInput.dataset.editServicePrice = service.id;
+    const save = element("button", "btn btn-primary btn-small", "Ruaj");
+    save.type = "button";
+    save.dataset.editServiceId = service.id;
     info.append(
       element("strong", "", service.name),
       element("p", "", service.description || "Pa përshkrim"),
+      element("span", "service-state", `Çmimi: ${Number(service.price || 0).toFixed(2)} €`),
       element("span", "service-state", Number(service.active) === 1 ? "Aktiv" : "Joaktiv")
     );
     const toggle = element("button", "btn btn-outline btn-small",
@@ -133,8 +149,55 @@ function renderServices(services) {
     toggle.type = "button";
     toggle.dataset.serviceId = service.id;
     toggle.dataset.active = Number(service.active) === 1 ? "false" : "true";
-    row.append(info, toggle);
+    const edit = element("div", "service-edit-controls");
+    edit.append(
+      nameInput,
+      descInput,
+      priceInput,
+      save
+    );
+    row.append(info, edit, toggle);
     adminList.append(row);
+  }
+
+  const promotionSelect = document.getElementById("promotion-service");
+  if (promotionSelect) {
+    promotionSelect.replaceChildren(new Option("Zgjedh shërbimin", ""));
+    for (const service of services) {
+      promotionSelect.add(new Option(service.name, service.id));
+    }
+  }
+}
+
+function renderPromotions(promotions) {
+  const list = document.getElementById("promotions-list");
+  if (!list) return;
+  list.replaceChildren();
+  if (!promotions.length) {
+    list.append(element("p", "empty-state", "Nuk ka oferta."));
+    return;
+  }
+  for (const promotion of promotions) {
+    const row = element("div", "service-admin-row");
+    row.append(
+      element("div"),
+    );
+    const info = row.firstElementChild;
+    info.append(
+      element("strong", "", promotion.title),
+      element("p", "", `${promotion.service_name} · ${promotion.discount_percent ? `${promotion.discount_percent}% zbritje` : `${promotion.offer_price} € ofertë`}`),
+      element("span", "service-state", `${promotion.starts_at} – ${promotion.ends_at} · ${Number(promotion.active) === 1 ? "Aktive" : "Joaktive"}`)
+    );
+    const toggle = element("button", "btn btn-outline btn-small",
+      Number(promotion.active) === 1 ? "Çaktivizo" : "Aktivizo");
+    toggle.type = "button";
+    toggle.dataset.promotionToggleId = promotion.id;
+    toggle.dataset.promotionActive = Number(promotion.active) === 1 ? "false" : "true";
+    const remove = element("button", "btn btn-outline btn-small", "Fshi");
+    remove.type = "button";
+    remove.dataset.promotionDeleteId = promotion.id;
+    row.append(toggle, remove);
+    list.append(row);
   }
 }
 
@@ -262,12 +325,13 @@ async function initializeDashboard() {
 
   const [bookingsResult, servicesResult] = await Promise.all([
     AutoProAPI.getBookings(),
-    AutoProAPI.getServices(),
+    user.role === "admin" ? AutoProAPI.getAdminServices() : AutoProAPI.getServices(),
   ]);
   renderBookings(bookingsResult.bookings);
   renderServices(servicesResult.services);
 
   if (user.role === "admin") {
+    renderPromotions(Array.isArray(servicesResult.promotions) ? servicesResult.promotions : []);
     await reloadUsers();
   }
 }
@@ -393,10 +457,13 @@ document.getElementById("service-form").addEventListener("submit", async (event)
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
-    await AutoProAPI.createService(Object.fromEntries(new FormData(form)));
+    const payload = Object.fromEntries(new FormData(form));
+    payload.price = Number(payload.price);
+    await AutoProAPI.createAdminService(payload);
     form.reset();
-    const { services } = await AutoProAPI.getServices();
+    const { services, promotions } = await AutoProAPI.getAdminServices();
     renderServices(services);
+    renderPromotions(promotions);
     setMessage(document.getElementById("dashboard-status"), "Shërbimi u shtua.", "success");
   } catch (error) {
     showDashboardError(document.getElementById("dashboard-status"), error);
@@ -406,16 +473,50 @@ document.getElementById("service-form").addEventListener("submit", async (event)
 });
 
 document.getElementById("services-list").addEventListener("click", async (event) => {
+  const editButton = event.target.closest("button[data-edit-service-id]");
+  if (editButton) {
+    const id = Number(editButton.dataset.editServiceId);
+    const row = editButton.closest(".service-admin-row");
+    const name = row.querySelector(`[data-edit-service-name="${id}"]`).value.trim();
+    const description = row.querySelector(`[data-edit-service-description="${id}"]`).value.trim();
+    const price = Number(row.querySelector(`[data-edit-service-price="${id}"]`).value);
+    const activeText = row.querySelector(".service-state")?.textContent;
+    const service = (await AutoProAPI.getAdminServices()).services.find((item) => Number(item.id) === id);
+    try {
+      await AutoProAPI.updateAdminService({
+        id,
+        name,
+        description,
+        price,
+        active: service ? Number(service.active) === 1 : true,
+      });
+      const result = await AutoProAPI.getAdminServices();
+      renderServices(result.services);
+      renderPromotions(result.promotions);
+      setMessage(document.getElementById("dashboard-status"), "Shërbimi u përditësua.", "success");
+    } catch (error) {
+      showDashboardError(document.getElementById("dashboard-status"), error);
+    }
+    return;
+  }
   const button = event.target.closest("button[data-service-id]");
   if (!button) return;
   button.disabled = true;
   try {
-    await AutoProAPI.setServiceActive(
-      Number(button.dataset.serviceId),
-      button.dataset.active === "true"
-    );
-    const { services } = await AutoProAPI.getServices();
+    const id = Number(button.dataset.serviceId);
+    const result = await AutoProAPI.getAdminServices();
+    const service = result.services.find((item) => Number(item.id) === id);
+    await AutoProAPI.updateAdminService({
+      id,
+      name: service.name,
+      description: service.description,
+      price: Number(service.price),
+      active: button.dataset.active === "true",
+    });
+    const refreshed = await AutoProAPI.getAdminServices();
+    const { services } = refreshed;
     renderServices(services);
+    renderPromotions(refreshed.promotions);
   } catch (error) {
     showDashboardError(document.getElementById("dashboard-status"), error);
     button.disabled = false;

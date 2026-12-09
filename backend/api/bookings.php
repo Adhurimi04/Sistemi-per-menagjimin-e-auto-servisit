@@ -62,21 +62,44 @@ try {
             app_json_response(['error' => 'Përshkrimi i veturës ose mesazhi është tepër i gjatë.'], 422);
         }
 
-        $service = $db->prepare('SELECT name FROM services WHERE id = ? AND active = 1');
+        $service = $db->prepare(
+            'SELECT s.name, s.price, p.title AS promotion_title,
+                    p.discount_percent, p.offer_price
+             FROM services s
+             LEFT JOIN promotions p ON p.id = (
+                 SELECT p2.id FROM promotions p2
+                 JOIN services s2 ON s2.id = p2.service_id
+                 WHERE p2.service_id = s.id AND p2.active = 1
+                   AND p2.starts_at <= NOW() AND p2.ends_at >= NOW()
+                  ORDER BY CASE WHEN p2.offer_price IS NOT NULL THEN p2.offer_price
+                             ELSE s2.price * (1 - COALESCE(p2.discount_percent, 0) / 100) END ASC,
+                         p2.id DESC LIMIT 1
+             )
+             WHERE s.id = ? AND s.active = 1'
+        );
         $service->execute([$serviceId]);
-        $serviceName = $service->fetchColumn();
-        if (!$serviceName) {
+        $serviceDetails = $service->fetch();
+        if (!$serviceDetails) {
             app_json_response(['error' => 'Shërbimi nuk është më i disponueshëm.'], 422);
+        }
+        $quotedPrice = (float) $serviceDetails['price'];
+        if (!empty($serviceDetails['promotion_title'])) {
+            if ((float) $serviceDetails['discount_percent'] > 0) {
+                $quotedPrice *= 1 - (float) $serviceDetails['discount_percent'] / 100;
+            } elseif ($serviceDetails['offer_price'] !== null) {
+                $quotedPrice = (float) $serviceDetails['offer_price'];
+            }
         }
 
         $statement = $db->prepare(
             "INSERT INTO bookings
-                (user_id, service_id, customer_name, customer_email, customer_phone, booking_date, vehicle, message, admin_note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')"
+                (user_id, service_id, quoted_price, customer_name, customer_email, customer_phone, booking_date, vehicle, message, admin_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '')"
         );
         $statement->execute([
             $user['id'],
             $serviceId,
+            number_format($quotedPrice, 2, '.', ''),
             $user['name'],
             $user['email'],
             $user['phone'],
@@ -91,7 +114,8 @@ try {
                 'name' => $user['name'],
                 'email' => $user['email'],
                 'phone' => $user['phone'],
-                'service' => $serviceName,
+                'service' => $serviceDetails['name'],
+                'quoted_price' => number_format($quotedPrice, 2, '.', ''),
                 'date' => $bookingDate,
                 'car' => $vehicle !== '' ? $vehicle : 'Nuk është specifikuar',
                 'message' => $message !== '' ? $message : 'Pa mesazh shtesë',

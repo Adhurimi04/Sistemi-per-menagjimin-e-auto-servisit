@@ -123,9 +123,21 @@ if (empty($_SESSION['user_id'])) {
       <form id="service-form" class="service-form">
         <div class="form-group"><label for="service-name">Emri i shërbimit</label><input id="service-name" name="name" required minlength="2" maxlength="120"></div>
         <div class="form-group"><label for="service-description">Përshkrimi</label><input id="service-description" name="description" maxlength="500"></div>
+        <div class="form-group"><label for="service-price">Çmimi bazë (EUR)</label><input id="service-price" name="price" type="number" min="0" max="99999999.99" step="0.01" required></div>
         <button class="btn btn-primary" type="submit">Shto shërbim</button>
       </form>
       <div id="services-list" class="services-admin-list"></div>
+      <div class="panel-heading"><div><span class="eyebrow">ZBRITJE AKTIVE</span><h2>Menaxho ofertat</h2></div></div>
+      <form id="promotion-form" class="service-form">
+        <div class="form-group"><label for="promotion-service">Shërbimi</label><select id="promotion-service" name="service_id" required></select></div>
+        <div class="form-group"><label for="promotion-title">Titulli i ofertës</label><input id="promotion-title" name="title" maxlength="160" required></div>
+        <div class="form-group"><label for="promotion-discount">Zbritje (%)</label><input id="promotion-discount" name="discount_percent" type="number" min="0" max="100" step="0.01"></div>
+        <div class="form-group"><label for="promotion-price">Çmim ofertë (EUR)</label><input id="promotion-price" name="offer_price" type="number" min="0.01" max="99999999.99" step="0.01"></div>
+        <div class="form-group"><label for="promotion-start">Fillon</label><input id="promotion-start" name="starts_at" type="datetime-local" required></div>
+        <div class="form-group"><label for="promotion-end">Skadon</label><input id="promotion-end" name="ends_at" type="datetime-local" required></div>
+        <button class="btn btn-primary" type="submit">Krijo ofertën</button>
+      </form>
+      <div id="promotions-list" class="services-admin-list"></div>
     </section>
     <p id="dashboard-status" class="account-status" role="status" aria-live="polite"></p>
   </main>
