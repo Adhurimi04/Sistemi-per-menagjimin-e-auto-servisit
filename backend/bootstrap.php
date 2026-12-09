@@ -3,6 +3,19 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/db.php';
 
+function app_firebase_project_id(): string
+{
+    $configPath = dirname(__DIR__) . '/assets/firebase-config.js';
+    $config = is_file($configPath) ? file_get_contents($configPath) : false;
+    if (!is_string($config)
+        || !preg_match('/\bprojectId\s*:\s*["\']([^"\']+)["\']/', $config, $matches)
+        || $matches[1] === 'VENDOS_PROJECT_ID'
+        || !preg_match('/\A[a-z0-9][a-z0-9-]{4,28}[a-z0-9]\z/i', $matches[1])) {
+        throw new RuntimeException('Set projectId in assets/firebase-config.js before using Firebase Authentication.');
+    }
+    return $matches[1];
+}
+
 function app_database(): PDO
 {
     static $connection = null;
@@ -55,6 +68,10 @@ function app_ensure_schema(PDO $db): void
             phone VARCHAR(40) NOT NULL,
             password_hash VARCHAR(255) NOT NULL,
             role ENUM('client', 'admin', 'mechanic') NOT NULL DEFAULT 'client',
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            is_verified TINYINT(1) NOT NULL DEFAULT 1,
+            verified_at DATETIME NULL,
+            firebase_uid VARCHAR(128) NULL,
             created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
@@ -81,6 +98,25 @@ function app_ensure_schema(PDO $db): void
     $activeColumn = $db->query("SHOW COLUMNS FROM users LIKE 'is_active'")->fetch();
     if (!$activeColumn) {
         $db->exec('ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER vehicle_plate');
+    }
+
+    $verifiedColumn = $db->query("SHOW COLUMNS FROM users LIKE 'is_verified'")->fetch();
+    if (!$verifiedColumn) {
+        $db->exec('ALTER TABLE users ADD COLUMN is_verified TINYINT(1) NOT NULL DEFAULT 1 AFTER is_active');
+    }
+
+    $verifiedAtColumn = $db->query("SHOW COLUMNS FROM users LIKE 'verified_at'")->fetch();
+    if (!$verifiedAtColumn) {
+        $db->exec('ALTER TABLE users ADD COLUMN verified_at DATETIME NULL AFTER is_verified');
+    }
+
+    $firebaseUidColumn = $db->query("SHOW COLUMNS FROM users LIKE 'firebase_uid'")->fetch();
+    if (!$firebaseUidColumn) {
+        $db->exec('ALTER TABLE users ADD COLUMN firebase_uid VARCHAR(128) NULL AFTER verified_at');
+    }
+    $firebaseUidIndex = $db->query("SHOW INDEX FROM users WHERE Key_name = 'uq_users_firebase_uid'")->fetch();
+    if (!$firebaseUidIndex) {
+        $db->exec('ALTER TABLE users ADD UNIQUE KEY uq_users_firebase_uid (firebase_uid)');
     }
 
     $db->exec(
