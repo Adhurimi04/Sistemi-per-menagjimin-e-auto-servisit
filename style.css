@@ -1245,6 +1245,11 @@ img {
   margin-top: 26px;
 }
 
+.account-form[hidden],
+#resend-verification[hidden] {
+  display: none;
+}
+
 .account-form label,
 .booking-admin-controls label {
   margin: 0 0 7px;
@@ -1314,6 +1319,20 @@ img {
   color: var(--text);
   font-size: 11px;
   text-align: center;
+}
+
+.link-button {
+  padding: 0;
+  color: var(--red);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .account-switch a {

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script defer src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 
 <body>
@@ -39,6 +39,7 @@
         <li><a href="#booking" class="nav-cta">Rezervo termin ↗</a></li>
         <li id="frontend-login-link"><a href="../login.php">Kyçu</a></li>
         <li id="frontend-register-link"><a href="../register.php">Regjistrohu</a></li>
+        <li id="frontend-admin-services-link" class="admin-only" hidden><a href="#admin-services">Çmimet dhe ofertat</a></li>
         <li id="frontend-admin-link" class="admin-only" hidden><a href="../dashboard.php">Paneli administrativ</a></li>
         <li id="frontend-logout-link" hidden><button type="button" class="logout-button" id="frontend-logout-button">Dil nga llogaria</button></li>
       </ul>
@@ -210,7 +211,7 @@
     <!-- REZERVIMET E ADMINISTRATORIT -->
     <section class="dashboard-panel admin-only" id="admin-bookings-panel" hidden>
       <div class="panel-heading">
-        <div><span class="eyebrow">KËRKESAT E KLIENTËVE</span><h2>Menaxho rezervimet</h2></div>
+        <div><span class="eyebrow">REZERVIMET E CAKTUARA</span><h2>Punët dhe rezervimet</h2></div>
       </div>
       <div id="admin-bookings-list" class="bookings-list" aria-live="polite">
         <p class="empty-state">Duke ngarkuar rezervimet...</p>
@@ -271,8 +272,10 @@
               <input id="task-vehicle-plate" name="vehicle_plate" type="text" maxlength="30" placeholder="p.sh. 04-555-AB">
             </div>
             <div class="form-group">
-              <label for="task-assigned-to">ID e mekanikut (opsionale)</label>
-              <input id="task-assigned-to" name="assigned_to" type="number" min="1" step="1">
+              <label for="task-mechanic-id">Cakto mekanikun (opsionale)</label>
+              <select id="task-mechanic-id" name="mechanic_id">
+                <option value="">Pa caktuar</option>
+              </select>
             </div>
             <div class="form-group">
               <label for="task-price">Çmimi final (EUR, përfshirë TVSH 18%)</label>
@@ -304,6 +307,56 @@
           <p class="empty-state">Duke ngarkuar detyrat...</p>
         </div>
         <p id="task-update-status" class="form-disclaimer" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="dashboard-panel admin-only admin-services-panel" id="admin-services" hidden>
+      <div class="panel-heading">
+        <div><span class="eyebrow">KATALOGU I SHËRBIMEVE</span><h2>Çmimet dhe ofertat</h2></div>
+      </div>
+      <div class="admin-services-grid">
+        <form class="account-form admin-service-form" id="admin-service-form">
+          <h3 id="admin-service-form-title">Shto shërbim</h3>
+          <input type="hidden" name="id">
+          <label for="admin-service-name">Emri</label>
+          <input id="admin-service-name" name="name" required minlength="2" maxlength="120">
+          <label for="admin-service-description">Përshkrimi</label>
+          <textarea id="admin-service-description" name="description" rows="3" maxlength="500"></textarea>
+          <label for="admin-service-price">Çmimi (EUR)</label>
+          <input id="admin-service-price" name="price" type="number" min="0" max="99999999.99" step="0.01" required>
+          <label class="admin-checkbox"><input name="active" type="checkbox" checked> Aktiv</label>
+          <div class="admin-form-actions">
+            <button class="btn btn-primary" type="submit">Ruaj shërbimin</button>
+            <button class="btn btn-outline" id="admin-service-cancel" type="button" hidden>Anulo</button>
+          </div>
+          <p id="admin-service-status" class="form-disclaimer" role="status" aria-live="polite"></p>
+        </form>
+        <div>
+          <h3>Shërbimet</h3>
+          <div class="admin-record-list" id="admin-service-list" aria-live="polite"></div>
+        </div>
+      </div>
+      <form class="account-form admin-promotion-form" id="admin-promotion-form">
+        <h3>Krijo ofertë</h3>
+        <label for="admin-promotion-service">Shërbimi</label>
+        <select id="admin-promotion-service" name="service_id" required></select>
+        <label for="admin-promotion-title">Titulli</label>
+        <input id="admin-promotion-title" name="title" required minlength="2" maxlength="160">
+        <div class="admin-promotion-fields">
+          <div><label for="admin-promotion-discount">Zbritje (%)</label><input id="admin-promotion-discount" name="discount_percent" type="number" min="0.01" max="100" step="0.01"></div>
+          <div><label for="admin-promotion-price">Ose çmim oferte (EUR)</label><input id="admin-promotion-price" name="offer_price" type="number" min="0.01" max="99999999.99" step="0.01"></div>
+        </div>
+        <div class="admin-promotion-fields">
+          <div><label for="admin-promotion-start">Fillon</label><input id="admin-promotion-start" name="starts_at" type="datetime-local" required></div>
+          <div><label for="admin-promotion-end">Skadon</label><input id="admin-promotion-end" name="ends_at" type="datetime-local" required></div>
+        </div>
+        <label class="admin-checkbox"><input name="active" type="checkbox" checked> Aktiv</label>
+        <button class="btn btn-primary" type="submit">Ruaj ofertën</button>
+        <p id="admin-promotion-status" class="form-disclaimer" role="status" aria-live="polite"></p>
+      </form>
+      <div>
+        <h3>Ofertat</h3>
+        <div class="admin-record-list" id="admin-promotion-list" aria-live="polite"></div>
       </div>
     </section>
 
@@ -367,6 +420,7 @@
               <option>Kontroll i përgjithshëm</option>
               <option>Tjetër</option>
             </select>
+            <small class="service-price-preview" id="booking-service-price" aria-live="polite"></small>
           </div>
 
           <div class="form-row">
@@ -453,10 +507,19 @@
       <p>Ndërtuar me kujdes për çdo kilometër.</p>
     </div>
   </footer>
+  <aside class="chat-widget" id="chat-widget" aria-label="Asistenti Auto Pro">
+    <button class="chat-toggle" id="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel">Pyet Auto Pro</button>
+    <section class="chat-panel" id="chat-panel" hidden>
+      <header><div><strong>Asistenti Auto Pro</strong><span id="chat-remaining" aria-live="polite">Duke kontrolluar limitin...</span></div><button id="chat-close" type="button" aria-label="Mbyll chatbot-in">×</button></header>
+      <div class="chat-messages" id="chat-messages" aria-live="polite"><p class="chat-message assistant">Pyet për shërbimet, çmimet, ofertat ose rezervimet.</p></div>
+      <form id="chat-form"><label class="visually-hidden" for="chat-question">Pyetja juaj</label><textarea id="chat-question" name="message" rows="2" maxlength="1000" required placeholder="Shkruaj pyetjen..."></textarea><button type="submit" aria-label="Dërgo pyetjen">Dërgo</button></form>
+    </section>
+  </aside>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
-  <script src="js/api.js?v=5" defer></script>
-  <script src="js/tasks.js?v=5" defer></script>
+  <script src="js/api.js?v=6" defer></script>
+  <script src="js/tasks.js?v=7" defer></script>
+  <script src="js/services_admin.js?v=1" defer></script>
 
 </body>
 </html>
