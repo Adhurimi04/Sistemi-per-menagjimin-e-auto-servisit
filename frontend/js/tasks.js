@@ -21,7 +21,9 @@ const serviceSelect = document.getElementById("service");
 let currentUser;
 let serviceTasks = [];
 let serviceCatalog = [];
+let bookingServices = [];
 let adminBookings = [];
+let mechanics = [];
 let taskListLoaded = false;
 let taskLoadInProgress = false;
 
@@ -51,7 +53,7 @@ function allowedTaskStatuses(task) {
     return [];
   }
   if (task.status === "TODO") {
-    return ["IN_PROGRESS", "DONE"];
+    return ["IN_PROGRESS"];
   }
   return task.status === "IN_PROGRESS" ? ["DONE"] : [];
 }
@@ -70,12 +72,18 @@ async function loadTasks({ quiet = false } = {}) {
     const tasksChanged = JSON.stringify(serviceTasks) !== JSON.stringify(result.data);
     serviceTasks = result.data;
     serviceCatalog = Array.isArray(result.catalog) ? result.catalog : [];
+    adminBookings = Array.isArray(result.bookings) ? result.bookings : [];
+    mechanics = Array.isArray(result.mechanics) ? result.mechanics : [];
     populateServicePresets();
+    populateMechanicOptions();
     renderServicePricing();
     updateTaskPriceBreakdown();
     if (!taskListLoaded || tasksChanged) {
       renderTasks();
       taskListLoaded = true;
+    }
+    if (currentUser.role === "admin" || currentUser.role === "mechanic") {
+      renderAdminBookings(adminBookings);
     }
   } catch (error) {
     console.error("Could not load service tasks:", error);
@@ -127,7 +135,7 @@ function renderTasks() {
 
     const isKnownStatus = Object.hasOwn(taskStatusLabels, task.status);
     const availableStatuses = allowedTaskStatuses(task);
-    const canUpdateStatus = availableStatuses.length > 0;
+    const canUpdateStatus = currentUser.role === "admin";
     const status = document.createElement(isKnownStatus && canUpdateStatus ? "select" : "span");
     status.className = `task-status task-status-${task.status}`;
     if (isKnownStatus && canUpdateStatus) {
@@ -154,7 +162,7 @@ function renderTasks() {
     details.className = "booking-detail";
     const vehicle = task.vehicle_description
       || (task.vehicle_plate ? `Targa ${task.vehicle_plate}` : Number(task.vehicle_id) > 0 ? `Vetura #${task.vehicle_id}` : "Vetura e klientit");
-    details.textContent = `${vehicle} · Mekaniku #${task.assigned_to || "Pa caktuar"}`;
+    details.textContent = `${vehicle} · Mekaniku ${task.mechanic_name || "i pacaktuar"}`;
 
     card.append(heading, details);
 
@@ -166,6 +174,79 @@ function renderTasks() {
       ? `${taskPrice.toFixed(2)} € (TVSH 18% e përfshirë)`
       : "Çmimi nuk është caktuar";
     card.append(price);
+
+    if (currentUser.role === "admin") {
+      const assignment = document.createElement("form");
+      assignment.className = "task-assignment-controls";
+      assignment.dataset.taskId = task.id;
+      const label = document.createElement("label");
+      label.textContent = "Mekaniku përgjegjës";
+      const select = document.createElement("select");
+      select.name = "mechanic_id";
+      select.add(new Option("Pa caktuar", ""));
+      for (const mechanic of mechanics) {
+        select.add(new Option(`${mechanic.name} · ${mechanic.email}`, mechanic.id));
+      }
+      select.value = task.mechanic_id ? String(task.mechanic_id) : "";
+      label.append(select);
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "btn btn-outline";
+      save.textContent = "Cakto mekanikun";
+      assignment.append(label, save);
+      card.append(assignment);
+    }
+
+    if (currentUser.role === "mechanic") {
+      const workForm = document.createElement("form");
+      workForm.className = "task-mechanic-controls";
+      workForm.dataset.taskId = task.id;
+      const statusLabel = document.createElement("label");
+      statusLabel.textContent = "Statusi i punës";
+      const workStatus = document.createElement("select");
+      workStatus.name = "status";
+      workStatus.add(new Option(taskStatusLabels[task.status] || task.status, task.status));
+      for (const nextStatus of availableStatuses) {
+        workStatus.add(new Option(taskStatusLabels[nextStatus], nextStatus));
+      }
+      statusLabel.append(workStatus);
+
+      const notesLabel = document.createElement("label");
+      notesLabel.textContent = "Shënime teknike / diagnostikuese";
+      const notes = document.createElement("textarea");
+      notes.name = "mechanic_notes";
+      notes.rows = 3;
+      notes.maxLength = 5000;
+      notes.value = task.mechanic_notes || "";
+      notesLabel.append(notes);
+
+      const partsLabel = document.createElement("label");
+      partsLabel.textContent = "Pjesët e ndërruara";
+      const parts = document.createElement("textarea");
+      parts.name = "replaced_parts";
+      parts.rows = 2;
+      parts.maxLength = 2000;
+      parts.value = task.replaced_parts || "";
+      partsLabel.append(parts);
+
+      const costLabel = document.createElement("label");
+      costLabel.textContent = "Kostoja finale (EUR, TVSH përfshirë)";
+      const cost = document.createElement("input");
+      cost.name = "final_cost";
+      cost.type = "number";
+      cost.min = "0.01";
+      cost.max = "99999999.99";
+      cost.step = "0.01";
+      cost.value = task.final_cost || task.price || "";
+      costLabel.append(cost);
+
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "btn btn-primary";
+      save.textContent = "Ruaj punën dhe detajet";
+      workForm.append(statusLabel, notesLabel, partsLabel, costLabel, save);
+      card.append(workForm);
+    }
 
     const actions = document.createElement("div");
     actions.className = "task-card-actions";
@@ -205,6 +286,15 @@ function populateServicePresets() {
   servicePreset.replaceChildren(new Option("Shërbim me porosi", ""), ...options);
 }
 
+function populateMechanicOptions() {
+  const select = document.getElementById("task-mechanic-id");
+  if (!select) return;
+  select.replaceChildren(new Option("Pa caktuar", ""));
+  for (const mechanic of mechanics) {
+    select.add(new Option(`${mechanic.name} · ${mechanic.email}`, mechanic.id));
+  }
+}
+
 function formatEuro(amount) {
   return new Intl.NumberFormat("sq-XK", {
     style: "currency",
@@ -214,7 +304,8 @@ function formatEuro(amount) {
 
 function renderServicePricing() {
   const list = document.getElementById("service-pricing-list");
-  if (!serviceCatalog.length) {
+  const displayServices = bookingServices.length ? bookingServices : serviceCatalog;
+  if (!displayServices.length) {
     list.replaceChildren(
       Object.assign(document.createElement("p"), {
         className: "empty-state",
@@ -224,15 +315,16 @@ function renderServicePricing() {
     return;
   }
 
-  list.replaceChildren(...serviceCatalog.map((service) => {
+  list.replaceChildren(...displayServices.map((service) => {
     const card = document.createElement("article");
     card.className = "service-price-card";
     const title = document.createElement("h4");
-    title.textContent = service.service_name;
+    title.textContent = service.name || service.service_name;
     const price = document.createElement("strong");
-    price.textContent = formatEuro(Number(service.default_price));
+    const amount = service.current_price ?? service.default_price;
+    price.textContent = Number(amount) > 0 ? formatEuro(Number(amount)) : "Çmimi konfirmohet";
     const note = document.createElement("span");
-    note.textContent = "TVSH 18% e përfshirë";
+    note.textContent = service.promotion_title || "Çmimi final konfirmohet për punën e kryer.";
     card.append(title, price, note);
     return card;
   }));
@@ -307,6 +399,82 @@ function renderAdminBookings(bookings) {
       card.append(detail);
     }
 
+    if (currentUser.role === "mechanic") {
+      const work = document.createElement("form");
+      work.className = "booking-mechanic-controls";
+      work.dataset.bookingId = booking.id;
+
+      const statusLabel = document.createElement("label");
+      statusLabel.textContent = "Statusi i punës";
+      const status = document.createElement("select");
+      status.name = "status";
+      status.add(new Option(bookingStatusLabels[booking.status] || booking.status, booking.status));
+      const nextBookingStatus = booking.status === "in_progress" ? "completed" :
+        ["pending", "confirmed"].includes(booking.status) ? "in_progress" : null;
+      if (nextBookingStatus) {
+        status.add(new Option(bookingStatusLabels[nextBookingStatus], nextBookingStatus));
+      }
+      statusLabel.append(status);
+
+      const notesLabel = document.createElement("label");
+      notesLabel.textContent = "Shënime teknike / diagnostikuese";
+      const notes = document.createElement("textarea");
+      notes.name = "mechanic_notes";
+      notes.rows = 3;
+      notes.maxLength = 5000;
+      notes.value = booking.mechanic_notes || "";
+      notesLabel.append(notes);
+
+      const partsLabel = document.createElement("label");
+      partsLabel.textContent = "Pjesët e ndërruara";
+      const parts = document.createElement("textarea");
+      parts.name = "replaced_parts";
+      parts.rows = 2;
+      parts.maxLength = 2000;
+      parts.value = booking.replaced_parts || "";
+      partsLabel.append(parts);
+
+      const costLabel = document.createElement("label");
+      costLabel.textContent = "Kostoja finale (EUR, TVSH përfshirë)";
+      const cost = document.createElement("input");
+      cost.name = "final_cost";
+      cost.type = "number";
+      cost.min = "0.01";
+      cost.max = "99999999.99";
+      cost.step = "0.01";
+      cost.value = booking.final_cost || "";
+      costLabel.append(cost);
+
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "btn btn-primary";
+      save.textContent = "Ruaj punën e rezervimit";
+      work.append(statusLabel, notesLabel, partsLabel, costLabel, save);
+      card.append(work);
+      list.append(card);
+      continue;
+    }
+
+    const assignment = document.createElement("form");
+    assignment.className = "booking-assignment-controls";
+    assignment.dataset.bookingId = booking.id;
+    const mechanicLabel = document.createElement("label");
+    mechanicLabel.textContent = "Mekaniku përgjegjës";
+    const mechanicSelect = document.createElement("select");
+    mechanicSelect.name = "mechanic_id";
+    mechanicSelect.add(new Option("Pa caktuar", ""));
+    for (const mechanic of mechanics) {
+      mechanicSelect.add(new Option(`${mechanic.name} · ${mechanic.email}`, mechanic.id));
+    }
+    mechanicSelect.value = booking.mechanic_id ? String(booking.mechanic_id) : "";
+    mechanicLabel.append(mechanicSelect);
+    const assignButton = document.createElement("button");
+    assignButton.type = "submit";
+    assignButton.className = "btn btn-outline";
+    assignButton.textContent = "Cakto mekanikun";
+    assignment.append(mechanicLabel, assignButton);
+    card.append(assignment);
+
     const controls = document.createElement("form");
     controls.className = "booking-admin-controls";
     controls.dataset.bookingId = booking.id;
@@ -374,23 +542,7 @@ function renderAdminBookings(bookings) {
 }
 
 async function loadAdminBookings() {
-  const list = document.getElementById("admin-bookings-list");
-  try {
-    const result = await AutoProAPI.getBookings();
-    if (!Array.isArray(result.bookings)) {
-      throw new Error("Lista e rezervimeve nuk u ngarkua.");
-    }
-    renderAdminBookings(result.bookings);
-  } catch (error) {
-    console.error("Could not load admin bookings:", error);
-    list.replaceChildren(
-      Object.assign(document.createElement("p"), {
-        className: "empty-state",
-        textContent:
-          error instanceof Error ? error.message : "Rezervimet nuk u ngarkuan.",
-      })
-    );
-  }
+  await loadTasks();
 }
 
 async function loadServicePricing() {
@@ -500,7 +652,7 @@ function downloadInvoicePDF(task) {
   const vehicleInfo = task.vehicle_description
     || (task.vehicle_plate ? `Targa ${task.vehicle_plate}` : Number(task.vehicle_id) > 0 ? `Vetura #${task.vehicle_id}` : "Vetura e klientit");
   doc.text(`Vetura: ${vehicleInfo.slice(0, 90)}`, 20, 113);
-  doc.text(`Mekaniku: ${task.assigned_to || "Stafi Auto Pro"}`, 120, 113);
+  doc.text(`Mekaniku: ${task.mechanic_name || "Stafi Auto Pro"}`, 120, 113);
   doc.text(`Puna: ${taskStatusLabels[task.status] || task.status}`, 20, 121);
   doc.text("Monedha: EUR (€)", 120, 121);
 
@@ -630,7 +782,6 @@ async function initializeTasks() {
 
     if (currentUser.role === "admin") {
       document.getElementById("frontend-admin-link").hidden = false;
-      document.getElementById("admin-bookings-panel").hidden = false;
       taskForm.hidden = false;
       try {
         await loadCustomerOptions();
@@ -644,13 +795,13 @@ async function initializeTasks() {
         document.getElementById("task-vehicle-id").value = currentUser.vehicle_id;
       }
     }
+    if (currentUser.role === "admin" || currentUser.role === "mechanic") {
+      document.getElementById("admin-bookings-panel").hidden = false;
+    }
     if (currentUser.role === "mechanic" && currentUser.vehicle_id) {
       document.getElementById("task-vehicle-id").value = currentUser.vehicle_id;
     }
     await loadTasks();
-    if (currentUser.role === "admin") {
-      await loadAdminBookings();
-    }
     if (currentUser.role === "client") {
       document.getElementById("client-task-refresh-note").hidden = false;
       const refreshClientTasks = () => {
@@ -696,7 +847,7 @@ taskForm.addEventListener("submit", async (event) => {
   taskFormStatus.textContent = "Detyra po ruhet...";
   taskFormStatus.dataset.state = "pending";
   try {
-    const assignedTo = String(formData.get("assigned_to")).trim();
+    const mechanicId = String(formData.get("mechanic_id")).trim();
     const customerUserId = String(formData.get("customer_user_id")).trim();
     const bookingId = String(formData.get("booking_id")).trim();
     const vehicleId = String(formData.get("vehicle_id")).trim();
@@ -707,7 +858,7 @@ taskForm.addEventListener("submit", async (event) => {
       vehicle_description: String(formData.get("vehicle_description") || "").trim(),
       customer_user_id: customerUserId ? Number(customerUserId) : null,
       booking_id: bookingId ? Number(bookingId) : null,
-      assigned_to: assignedTo ? Number(assignedTo) : null,
+      mechanic_id: mechanicId ? Number(mechanicId) : null,
       price: String(formData.get("price")),
     });
     if (!result.success) {
@@ -718,9 +869,6 @@ taskForm.addEventListener("submit", async (event) => {
     taskFormStatus.textContent = result.message;
     taskFormStatus.dataset.state = "success";
     await loadTasks();
-    if (currentUser.role === "admin") {
-      await loadAdminBookings();
-    }
   } catch (error) {
     console.error("Could not create service task:", error);
     taskFormStatus.textContent =
@@ -728,6 +876,47 @@ taskForm.addEventListener("submit", async (event) => {
     taskFormStatus.dataset.state = "error";
   } finally {
     submit.disabled = false;
+  }
+});
+
+document.getElementById("task-list").addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (!form.matches(".task-assignment-controls, .task-mechanic-controls")) return;
+  event.preventDefault();
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("task-update-status");
+  button.disabled = true;
+  status.textContent = "Duke ruajtur punën...";
+  status.dataset.state = "pending";
+
+  try {
+    let result;
+    if (form.matches(".task-assignment-controls")) {
+      result = await AutoProAPI.updateTask({
+        id: Number(form.dataset.taskId),
+        mechanic_id: form.elements.mechanic_id.value
+          ? Number(form.elements.mechanic_id.value)
+          : null,
+      });
+    } else {
+      result = await AutoProAPI.updateTask({
+        id: Number(form.dataset.taskId),
+        status: form.elements.status.value,
+        mechanic_notes: form.elements.mechanic_notes.value.trim(),
+        replaced_parts: form.elements.replaced_parts.value.trim(),
+        final_cost: form.elements.final_cost.value || undefined,
+      });
+    }
+    status.textContent = result.message || "Puna u ruajt.";
+    status.dataset.state = "success";
+    await loadTasks();
+  } catch (error) {
+    console.error("Could not save mechanic task:", error);
+    status.textContent =
+      error instanceof Error ? error.message : "Puna nuk u ruajt.";
+    status.dataset.state = "error";
+  } finally {
+    if (button.isConnected) button.disabled = false;
   }
 });
 
@@ -743,6 +932,9 @@ document.getElementById("admin-bookings-list").addEventListener("click", (event)
   taskForm.reset();
   document.getElementById("task-booking-id").value = booking.id;
   document.getElementById("task-customer-user-id").value = String(booking.user_id);
+  document.getElementById("task-mechanic-id").value = booking.mechanic_id
+    ? String(booking.mechanic_id)
+    : "";
   document.getElementById("task-title").value = booking.service_name;
   document.getElementById("task-vehicle-description").value = booking.vehicle || "";
   taskFormStatus.textContent = booking.status === "completed"
@@ -805,9 +997,9 @@ document.getElementById("task-list").addEventListener("click", async (event) => 
 });
 
 document.getElementById("admin-bookings-list").addEventListener("submit", async (event) => {
-  if (!event.target.matches(".booking-admin-controls")) return;
-  event.preventDefault();
   const form = event.target;
+  if (!form.matches(".booking-admin-controls")) return;
+  event.preventDefault();
   const button = form.querySelector('button[type="submit"]');
   const status = document.getElementById("admin-bookings-status");
   button.disabled = true;
@@ -845,6 +1037,47 @@ document.getElementById("admin-bookings-list").addEventListener("submit", async 
         : "Rezervimi nuk u përditësua.";
     status.dataset.state = "error";
     button.disabled = false;
+  }
+});
+
+document.getElementById("admin-bookings-list").addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (!form.matches(".booking-assignment-controls, .booking-mechanic-controls")) return;
+  event.preventDefault();
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("admin-bookings-status");
+  button.disabled = true;
+  status.textContent = "Duke ruajtur rezervimin...";
+  status.dataset.state = "pending";
+
+  try {
+    let result;
+    if (form.matches(".booking-assignment-controls")) {
+      result = await AutoProAPI.updateMechanicBooking({
+        id: Number(form.dataset.bookingId),
+        mechanic_id: form.elements.mechanic_id.value
+          ? Number(form.elements.mechanic_id.value)
+          : null,
+      });
+    } else {
+      result = await AutoProAPI.updateMechanicBooking({
+        id: Number(form.dataset.bookingId),
+        status: form.elements.status.value,
+        mechanic_notes: form.elements.mechanic_notes.value.trim(),
+        replaced_parts: form.elements.replaced_parts.value.trim(),
+        final_cost: form.elements.final_cost.value || undefined,
+      });
+    }
+    status.textContent = result.message || "Rezervimi u ruajt.";
+    status.dataset.state = "success";
+    await loadTasks();
+  } catch (error) {
+    console.error("Could not save booking work:", error);
+    status.textContent =
+      error instanceof Error ? error.message : "Rezervimi nuk u ruajt.";
+    status.dataset.state = "error";
+  } finally {
+    if (button.isConnected) button.disabled = false;
   }
 });
 
@@ -913,10 +1146,14 @@ async function initializeBookingForm() {
     AutoProAPI.getSession(),
     AutoProAPI.getServices(),
   ]);
+  bookingServices = servicesData.services || [];
   serviceSelect.replaceChildren(new Option("Zgjedh shërbimin", ""));
-  for (const service of servicesData.services) {
-    serviceSelect.add(new Option(service.name, service.id));
+  for (const service of bookingServices) {
+    const amount = Number(service.current_price || service.price);
+    const priceText = amount > 0 ? ` · ${formatEuro(amount)}` : " · Çmimi konfirmohet";
+    serviceSelect.add(new Option(`${service.name}${priceText}`, service.id));
   }
+  renderServicePricing();
 
   if (!sessionData.user) {
     bookingAuthRequired.hidden = false;
@@ -936,6 +1173,37 @@ initializeBookingForm().catch((error) => {
   notice.className = "form-disclaimer";
   notice.textContent = "Formulari nuk u ngarkua. Rifresko faqen ose kyçu përsëri.";
   bookingAuthRequired.append(notice);
+});
+
+async function refreshBookingServices() {
+  const result = await AutoProAPI.getServices();
+  bookingServices = result.services || [];
+  const selectedId = serviceSelect.value;
+  serviceSelect.replaceChildren(new Option("Zgjedh shërbimin", ""));
+  for (const service of bookingServices) {
+    const amount = Number(service.current_price || service.price);
+    const priceText = amount > 0 ? ` · ${formatEuro(amount)}` : " · Çmimi konfirmohet";
+    serviceSelect.add(new Option(`${service.name}${priceText}`, service.id));
+  }
+  serviceSelect.value = selectedId;
+  renderServicePricing();
+}
+
+window.addEventListener("auto-pro-services-updated", () => {
+  refreshBookingServices().catch((error) => console.error("Could not refresh service prices:", error));
+});
+
+serviceSelect.addEventListener("change", () => {
+  const service = bookingServices.find((item) => String(item.id) === serviceSelect.value);
+  const preview = document.getElementById("booking-service-price");
+  if (!service) {
+    preview.textContent = "";
+    return;
+  }
+  const amount = Number(service.current_price || service.price);
+  preview.textContent = amount > 0
+    ? `Çmimi aktual: ${formatEuro(amount)}${service.promotion_title ? ` · ${service.promotion_title}` : ""}`
+    : "Çmimi konfirmohet nga servisi.";
 });
 
 bookingForm.addEventListener("submit", async (event) => {
@@ -979,9 +1247,12 @@ bookingForm.addEventListener("submit", async (event) => {
       }
     }
 
+    const quote = Number(result.booking.quoted_price) > 0
+      ? ` Çmimi orientues: ${formatEuro(Number(result.booking.quoted_price))}.`
+      : " Çmimi do të konfirmohet nga servisi.";
     formStatus.textContent = emailSent
-      ? `Faleminderit, ${result.booking.name}! Rezervimi u ruajt dhe njoftimi u dërgua me email.`
-      : "Rezervimi u ruajt me sukses, por njoftimi me email nuk u dërgua. Mund ta shohësh te historiku në llogarinë tënde.";
+      ? `Faleminderit, ${result.booking.name}! Rezervimi u ruajt dhe njoftimi u dërgua me email.${quote}`
+      : `Rezervimi u ruajt me sukses, por njoftimi me email nuk u dërgua. Mund ta shohësh te historiku në llogarinë tënde.${quote}`;
     formStatus.dataset.state = "success";
     document.getElementById("date").value = "";
     document.getElementById("car").value = "";

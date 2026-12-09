@@ -1,7 +1,4 @@
 const API_SCRIPT_URL = new URL(document.currentScript.src);
-if (window.location.hostname.endsWith(".infinityfreeapp.com")) {
-  API_SCRIPT_URL.protocol = "https:";
-}
 const API_BASE = new URL("../../backend/api/", API_SCRIPT_URL);
 let csrfTokenPromise = null;
 
@@ -25,15 +22,23 @@ async function request(endpoint, { method = "GET", body, cache = "no-store" } = 
     headers["X-CSRF-Token"] = await getCsrfToken();
   }
 
-  const response = await fetch(new URL(endpoint, API_BASE), {
-    method: requestMethod,
-    credentials: "same-origin",
-    redirect: "error",
-    referrerPolicy: "same-origin",
-    cache,
-    headers,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  let response;
+  try {
+    response = await fetch(new URL(endpoint, API_BASE), {
+      method: requestMethod,
+      credentials: "same-origin",
+      redirect: "error",
+      referrerPolicy: "same-origin",
+      cache,
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new AutoProApiError(
+      "Nuk u lidh me API-në. Kontrollo lidhjen, serverin dhe që frontend-i e backend-i të jenë në të njëjtin origin.",
+      0
+    );
+  }
 
   let data;
   try {
@@ -79,16 +84,24 @@ function resetCsrfToken() {
 
 const AutoProAPI = Object.freeze({
   getSession: () => request("auth.php?action=me"),
-  login: async (email, password) => {
-    const result = await request("auth.php?action=login", {
+  loginFirebase: async (details) => {
+    const result = await request("auth.php?action=login_firebase", {
+      method: "POST",
+      body: details,
+    });
+    resetCsrfToken();
+    return result;
+  },
+  loginAdminFallback: async (email, password) => {
+    const result = await request("auth.php?action=login_admin_fallback", {
       method: "POST",
       body: { email, password },
     });
     resetCsrfToken();
     return result;
   },
-  register: async (details) => {
-    const result = await request("auth.php?action=register", {
+  registerFirebase: async (details) => {
+    const result = await request("auth.php?action=register_firebase", {
       method: "POST",
       body: details,
     });
@@ -108,6 +121,9 @@ const AutoProAPI = Object.freeze({
   createTask: (task) => request("tasks.php", { method: "POST", body: task }),
   updateTaskStatus: (id, status) =>
     request("tasks.php", { method: "PUT", body: { id, status } }),
+  updateTask: (task) => request("tasks.php", { method: "PUT", body: task }),
+  updateMechanicBooking: (booking) =>
+    request("tasks.php", { method: "PUT", body: { ...booking, resource: "booking" } }),
   deleteTask: (id) => request("tasks.php", { method: "DELETE", body: { id } }),
   getServices: () => request("services.php"),
   createService: (service) =>
@@ -124,6 +140,23 @@ const AutoProAPI = Object.freeze({
   getUsers: () => request("users.php"),
   createUser: (user) => request("users.php", { method: "POST", body: user }),
   updateUser: (user) => request("users.php", { method: "PATCH", body: user }),
+  getAdminServices: () =>
+    request("services_admin.php"),
+  createAdminService: (service) =>
+    request("services_admin.php", { method: "POST", body: { ...service, resource: "service" } }),
+  updateAdminService: (service) =>
+    request("services_admin.php", { method: "PUT", body: { ...service, resource: "service" } }),
+  deleteAdminService: (id) =>
+    request("services_admin.php", { method: "DELETE", body: { id, resource: "service" } }),
+  createPromotion: (promotion) =>
+    request("services_admin.php", { method: "POST", body: { ...promotion, resource: "promotion" } }),
+  updatePromotion: (promotion) =>
+    request("services_admin.php", { method: "PATCH", body: { ...promotion, resource: "promotion" } }),
+  deletePromotion: (id) =>
+    request("services_admin.php", { method: "DELETE", body: { id, resource: "promotion" } }),
+  getChatbotUsage: () => request("chatbot.php"),
+  askChatbot: (message) =>
+    request("chatbot.php", { method: "POST", body: { message } }),
 });
 
 window.AutoProAPI = AutoProAPI;
