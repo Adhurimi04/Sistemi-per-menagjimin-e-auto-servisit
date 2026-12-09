@@ -5,7 +5,7 @@ Sistem për menaxhimin e autoservisit. Projekti përdor HTML, CSS dhe JavaScript
 ## Kërkesat
 
 - XAMPP me Apache, PHP dhe MySQL/MariaDB.
-- PHP me shtesat `mysqli` dhe `PDO_MySQL`.
+- PHP me shtesat `mysqli`, `PDO_MySQL` dhe `cURL`.
 - Për dërgimin e njoftimeve për detyrat, PHP duhet ta ketë aktiv shtesën cURL dhe të jetë konfiguruar `RESEND_API_KEY`.
 
 ## Instalimi lokal me XAMPP
@@ -51,9 +51,21 @@ Të dy lidhjet PHP (PDO për llogaritë/rezervimet dhe MySQLi për detyrat) për
 
 Konfigurimi centralizohet te `backend/config/db.php`. `backend/auto_pro.sql` përgatit skemën kur importohet manualisht; me `AUTO_PRO_CREATE_DATABASE=0`, PHP nuk krijon ose ndryshon tabela. Fjalëkalimi duhet të caktohet në mjedisin e serverit ose në `backend/config/db.local.php`, i cili përjashtohet nga Git. Mos vendos fjalëkalime ose çelësa privatë në Git.
 
-Login-i përdor `frontend/js/api.js` për `POST auth.php?action=login`, kërkesë CSRF dhe pastaj `GET auth.php?action=me`; URL-ja e API-së ndërtohet relativisht nga vendndodhja e `api.js`. `GET auth.php` pa `action` kthen me qëllim HTTP 405 dhe nuk është kërkesë kyçjeje. Fjalëkalimet ruhen me `password_hash()` dhe verifikohen me `password_verify()`. Skripti SQL nuk krijon llogari testuese; roli është `client`, `admin` ose `mechanic`. Regjistro llogaritë dhe cakto rolet nga paneli/CLI, jo me fjalëkalime të paracaktuara në SQL.
+### Përditësimet e databazës dhe Firebase Authentication
 
-Faqja kryesore përdor `frontend/js/app.js`; paneli i punëve dhe rezervimeve përdor `frontend/js/tasks.js`. Pas kyçjes, administratorët dhe mekanikët hapin panelin `frontend/`, ndërsa klientët hapin `dashboard.php`. Të gjitha faqet përdorin shtresën e përbashkët `frontend/js/api.js` për komunikimin me backend-in, përfshirë cookie-t e sesionit dhe token CSRF.
+Plotëso gjashtë vlerat te `assets/firebase-config.js` nga Firebase Console → Project settings → Your apps. Aktivizo Email/Password te Authentication → Sign-in method dhe shto domenin e faqes te Authentication → Settings → Authorized domains. Firebase dërgon linkun e verifikimit dhe linkun e rivendosjes së fjalëkalimit.
+
+Pas importimit të `backend/auto_pro.sql` në databazën ekzistuese, importo `backend/updates_v2.sql` një herë në phpMyAdmin për tabelat e funksioneve V2. Importo gjithashtu `backend/firebase_auth_migration.sql` për fushat e Firebase. Ky migrim i lë llogaritë ekzistuese të verifikuara. Për instalim të ri, importo `backend/auto_pro.sql`.
+
+Backend-i verifikon nënshkrimin dhe pretendimet e tokenit të Firebase përpara se të lidhë llogarinë me MySQL. Vendos `projectId` në `assets/firebase-config.js`; i njëjti konfigurim përdoret nga PHP për verifikimin e tokenit. Sigurohu që serveri të ketë OpenSSL dhe qasje HTTPS te certifikatat publike të Google.
+
+Chatbot-i përgjigjet lokalisht nga shërbimet dhe ofertat aktive. Për përgjigje LLM opsionale, cakto `AUTO_PRO_LLM_API_KEY`; mund të caktohen edhe `AUTO_PRO_LLM_ENDPOINT` dhe `AUTO_PRO_LLM_MODEL` për një API HTTPS OpenAI-compatible. Pyetja dhe katalogu publik i shërbimeve dërgohen te ofruesi vetëm kur vendoset çelësi; nëse thirrja dështon, përdoret përgjigjja lokale.
+
+Në InfinityFree vendos po ashtu variablat `AUTO_PRO_DB_*` që tregojnë te databaza e vetme e krijuar në panel.
+
+Login-i autentikohet fillimisht në Firebase, pastaj `frontend/js/api.js` dërgon tokenin e verifikuar te PHP për të krijuar sesionin normal dhe rolin nga MySQL. `GET auth.php` pa `action` kthen me qëllim HTTP 405. Fallback-u i fjalëkalimit PHP lejohet vetëm për llogaritë ekzistuese të administratorit që janë aktive dhe të verifikuara.
+
+Faqja publike dhe paneli i punëve/rezervimeve përdorin `frontend/js/tasks.js`; menaxhimi i çmimeve dhe asistenti ngarkohen nga `frontend/js/services_admin.js`. Pas kyçjes, administratorët dhe mekanikët hapin panelin `frontend/`, ndërsa klientët hapin `dashboard.php`. Të gjitha faqet përdorin shtresën e përbashkët `frontend/js/api.js` për komunikimin me backend-in, përfshirë cookie-t e sesionit dhe token CSRF.
 
 ## Funksionet
 

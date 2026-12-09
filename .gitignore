@@ -1,1 +1,4 @@
-/backend/config/db.local.php
+backend/config/db.local.php
+backend/config/emailjs.local.php
+.env
+vendor/
