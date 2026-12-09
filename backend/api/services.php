@@ -12,11 +12,34 @@ try {
         : app_require_user($db);
 
     if ($method === 'GET') {
-        if ($user && $user['role'] === 'admin') {
-            $services = $db->query('SELECT id, name, description, active FROM services ORDER BY name')->fetchAll();
-        } else {
-            $services = $db->query('SELECT id, name, description, active FROM services WHERE active = 1 ORDER BY name')->fetchAll();
-        }
+                $admin = $user && $user['role'] === 'admin';
+                $statement = $db->query(
+                        'SELECT s.id, s.name, s.description, s.price, s.active,
+                                        p.title AS promotion_title, p.discount_percent, p.offer_price
+                         FROM services s
+                         LEFT JOIN promotions p ON p.id = (
+                               SELECT p2.id FROM promotions p2
+                               JOIN services s2 ON s2.id = p2.service_id
+                             WHERE p2.service_id = s.id AND p2.active = 1
+                                 AND p2.starts_at <= NOW() AND p2.ends_at >= NOW()
+                              ORDER BY CASE WHEN p2.offer_price IS NOT NULL THEN p2.offer_price
+                                         ELSE s2.price * (1 - COALESCE(p2.discount_percent, 0) / 100) END ASC,
+                                     p2.id DESC LIMIT 1
+                         )' . ($admin ? '' : ' WHERE s.active = 1') . ' ORDER BY s.name'
+                );
+                $services = $statement->fetchAll();
+                foreach ($services as &$service) {
+                        $price = (float) $service['price'];
+                        if (!empty($service['promotion_title'])) {
+                                if ((float) $service['discount_percent'] > 0) {
+                                        $price *= 1 - (float) $service['discount_percent'] / 100;
+                                } elseif ((float) $service['offer_price'] >= 0 && $service['offer_price'] !== null) {
+                                        $price = (float) $service['offer_price'];
+                                }
+                        }
+                        $service['current_price'] = number_format($price, 2, '.', '');
+                }
+                unset($service);
         app_json_response(['services' => $services]);
     }
 
